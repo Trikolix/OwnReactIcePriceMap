@@ -153,6 +153,10 @@ export const buildNotificationDeeplink = (notification, userId) => {
           return null;
       }
     }
+    case "photo_challenge":
+      return data.deeplink || (notification?.referenz_id ? `/photo-challenge/${notification.referenz_id}` : "/photo-challenge");
+    case "engagement":
+      return data.deeplink || "/challenge";
     default:
       return null;
   }

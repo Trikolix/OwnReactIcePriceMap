@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { buildNotificationDeeplink } from '../../src/utils/notificationRouting.js';
+
+const require = createRequire(import.meta.url);
+const { build } = require('esbuild');
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+async function loadCampaignsModule() {
+  const result = await build({
+    entryPoints: [path.resolve(__dirname, '../../src/features/seasonal/campaigns.js')],
+    bundle: true,
+    write: false,
+    platform: 'node',
+    format: 'cjs',
+    plugins: [
+      {
+        name: 'stub-images',
+        setup(builder) {
+          builder.onResolve({ filter: /\.(png|jpe?g|svg|webp)$/i }, (args) => ({
+            path: args.path,
+            namespace: 'img-stub',
+          }));
+          builder.onLoad({ filter: /.*/, namespace: 'img-stub' }, (args) => ({
+            contents: `module.exports = ${JSON.stringify(args.path)};`,
+            loader: 'js',
+          }));
+        },
+      },
+    ],
+  });
+
+  const context = { module: { exports: {} }, exports: {} };
+  vm.runInNewContext(result.outputFiles[0].text, context);
+  return context.module.exports;
+}
+
+test('christmas_2026 is active in December 2026 and supersedes christmas_legacy', async () => {
+  const {
+    CAMPAIGN_STATUS,
+    getCampaignStatus,
+    getResolvedSeasonalCampaigns,
+    getActionsOverviewCampaigns,
+  } = await loadCampaignsModule();
+
+  const dec2026 = new Date('2026-12-05T14:30:00+01:00');
+  assert.equal(getCampaignStatus('christmas_2026', dec2026), CAMPAIGN_STATUS.ACTIVE);
+  assert.equal(getCampaignStatus('christmas_legacy', dec2026), CAMPAIGN_STATUS.ARCHIVED);
+
+  const resolved = getResolvedSeasonalCampaigns(dec2026);
+  assert.equal(resolved.visualTheme, 'christmas');
+  assert.equal(resolved.featuredCampaign?.id, 'christmas_2026');
+
+  const overviewIds = getActionsOverviewCampaigns(dec2026).map((c) => c.id);
+  assert.ok(overviewIds.includes('christmas_2026'));
+
+  const postSeason = new Date('2027-01-08T12:00:00+01:00');
+  assert.equal(getCampaignStatus('christmas_2026', postSeason), CAMPAIGN_STATUS.RESULTS);
+  assert.equal(getCampaignStatus('christmas_legacy', postSeason), CAMPAIGN_STATUS.ARCHIVED);
+
+  const dec2027 = new Date('2027-12-05T12:00:00+01:00');
+  assert.equal(getCampaignStatus('christmas_legacy', dec2027), CAMPAIGN_STATUS.ACTIVE);
+});
+
+test('notificationRouting resolves photo_challenge and engagement deeplinks', () => {
+  assert.equal(
+    buildNotificationDeeplink({ typ: 'photo_challenge', referenz_id: 17, zusatzdaten: '{}' }, 42),
+    '/photo-challenge/17'
+  );
+  assert.equal(
+    buildNotificationDeeplink(
+      { typ: 'engagement', referenz_id: 202612, zusatzdaten: JSON.stringify({ deeplink: '/aktionen?campaign=christmas_2026' }) },
+      42
+    ),
+    '/aktionen?campaign=christmas_2026'
+  );
+  assert.equal(
+    buildNotificationDeeplink({ typ: 'engagement', referenz_id: 0, zusatzdaten: '{}' }, 42),
+    '/challenge'
+  );
+});

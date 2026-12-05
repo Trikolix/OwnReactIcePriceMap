@@ -19,6 +19,7 @@ import MapCenterOnShop from './components/MapCenterOnShop';
 import ResetPasswordModal from "./components/ResetPasswordModal";
 import SubmitIceShopModal from './SubmitIceShopModal';
 import EasterMapEncounter from './features/seasonal/EasterMapEncounter';
+import ChristmasMapEncounter from './features/seasonal/ChristmasMapEncounter';
 import TourDeGlaceMapEggs from './features/seasonal/TourDeGlaceMapEggs';
 import TourDeGlaceFemmeMapEggs from './features/seasonal/TourDeGlaceFemmeMapEggs';
 import { Capacitor } from "@capacitor/core";
@@ -814,6 +815,15 @@ const IceCreamRadar = () => {
   const [easterEncounterState, setEasterEncounterState] = useState({
     bunnyShopId: null,
     bunnyVisible: false,
+    currentTarget: null,
+    workshop: null,
+    completed: false,
+    loading: false,
+    error: null,
+  });
+  const [christmasEncounterState, setChristmasEncounterState] = useState({
+    elfShopId: null,
+    elfVisible: false,
     currentTarget: null,
     workshop: null,
     completed: false,
@@ -2128,11 +2138,16 @@ const IceCreamRadar = () => {
   );
   const easterCampaignDefinition = getCampaignDefinition('easter_2026');
   const easterCampaignActive = getCampaignStatus('easter_2026') === CAMPAIGN_STATUS.ACTIVE;
+  const christmasCampaignDefinition = getCampaignDefinition('christmas_2026');
+  const christmasCampaignActive = getCampaignStatus('christmas_2026') === CAMPAIGN_STATUS.ACTIVE;
   const tourDeGlaceActive = getCampaignStatus('tour_de_glace_2026') === CAMPAIGN_STATUS.ACTIVE;
   const tourDeGlaceFemmeActive = getCampaignStatus('tour_de_glace_femme_2026') === CAMPAIGN_STATUS.ACTIVE;
   const easterMapRules = easterCampaignDefinition?.mapRules || {};
-  const seasonalMapVisible = easterCampaignActive && seasonalMapEnabled;
+  const christmasMapRules = christmasCampaignDefinition?.mapRules || {};
+  const seasonalAvailable = easterCampaignActive || christmasCampaignActive;
+  const seasonalMapVisible = seasonalAvailable && seasonalMapEnabled;
   const easterMapVisible = easterCampaignActive && seasonalMapVisible;
+  const christmasMapVisible = christmasCampaignActive && seasonalMapVisible;
   const tourDeGlaceMapVisible = tourDeGlaceActive;
   const tourDeGlaceFemmeMapVisible = tourDeGlaceFemmeActive;
   const seasonalMarkerVariant = easterMapVisible ? 'easter' : null;
@@ -2384,12 +2399,12 @@ const IceCreamRadar = () => {
           )}
           <ClusteringToggleControl clustering={clustering} onToggle={() => setClustering((prev) => !prev)} />
           <SeasonalViewToggleControl
-            enabled={easterCampaignActive}
+            enabled={seasonalAvailable}
             active={seasonalMapVisible}
             onToggle={() => setSeasonalMapEnabled((previous) => !previous)}
-            label="Ei"
-            titleActive="Osteransicht ausblenden"
-            titleInactive="Osteransicht einblenden"
+            label={christmasCampaignActive ? '🎄' : 'Ei'}
+            titleActive={christmasCampaignActive ? 'Weihnachtswichtel ausblenden' : 'Osteransicht ausblenden'}
+            titleInactive={christmasCampaignActive ? 'Weihnachtswichtel einblenden' : 'Osteransicht einblenden'}
           />
           <ZoomControl position="topright" />
           <LocateControl userPosition={userPosition} />
@@ -2412,6 +2427,19 @@ const IceCreamRadar = () => {
               onStateChange={setEasterEncounterState}
             />
           )}
+          {christmasCampaignActive && (
+            <ChristmasMapEncounter
+              enabled={christmasCampaignActive}
+              visible={christmasMapVisible}
+              shops={mapDisplayShops}
+              currentZoom={currentZoom}
+              elfMinZoom={christmasMapRules.elfMinZoom ?? 11}
+              workshopMinZoom={christmasMapRules.workshopMinZoom ?? 6}
+              isLoggedIn={isLoggedIn}
+              setShowLoginModal={setShowLoginModal}
+              onStateChange={setChristmasEncounterState}
+            />
+          )}
           <TourDeGlaceMapEggs
             enabled={tourDeGlaceMapVisible}
             currentZoom={currentZoom}
@@ -2428,7 +2456,7 @@ const IceCreamRadar = () => {
           />
           {clustering ? ( // show the clustered
             <MarkerClusterGroup
-              key={`${easterMapVisible ? 'cluster-easter' : 'cluster-default'}-${easterEncounterState.bunnyShopId ?? 'none'}-${placeTypeQueryString}`}
+              key={`${easterMapVisible ? 'cluster-easter' : 'cluster-default'}-${easterEncounterState.bunnyShopId ?? 'none'}-${christmasEncounterState.elfShopId ?? 'none'}-${placeTypeQueryString}`}
               maxClusterRadius={25}
               iconCreateFunction={clusterIconCreateFunction}
             >
@@ -2451,6 +2479,10 @@ const IceCreamRadar = () => {
                     encounterBunny={
                       easterMapVisible
                       && Number(easterEncounterState.bunnyShopId) === Number(shop.eisdielen_id)
+                    }
+                    encounterElf={
+                      christmasMapVisible
+                      && Number(christmasEncounterState.elfShopId) === Number(shop.eisdielen_id)
                     }
                   />
                 );
@@ -2476,6 +2508,10 @@ const IceCreamRadar = () => {
                   encounterBunny={
                     easterMapVisible
                     && Number(easterEncounterState.bunnyShopId) === Number(shop.eisdielen_id)
+                  }
+                  encounterElf={
+                    christmasMapVisible
+                    && Number(christmasEncounterState.elfShopId) === Number(shop.eisdielen_id)
                   }
                 />
               );

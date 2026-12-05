@@ -237,6 +237,7 @@ function PhotoChallengeVoting() {
     }));
     if (data.vote_action === 'updated') options.onUpdate?.(data);
     else if (data.vote_action !== 'unchanged') options.onSuccess?.();
+    window.dispatchEvent(new CustomEvent('seasonal:christmas-progress-updated'));
     setRefreshKey(value => value + 1);
   };
 

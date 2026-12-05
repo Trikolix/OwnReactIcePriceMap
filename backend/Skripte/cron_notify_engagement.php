@@ -41,6 +41,12 @@ try {
               WHERE (tc.inviter_user_id = n.id OR tc.invitee_user_id = n.id)
                 AND tc.status IN ('pending_acceptance', 'accepted', 'proposal_open', 'proposal_submitted', 'shop_finalized')
           )
+          AND NOT EXISTS (
+              SELECT 1 FROM benachrichtigungen b
+              WHERE b.empfaenger_id = n.id
+                AND b.typ IN ('photo_challenge', 'engagement', 'systemmeldung')
+                AND b.erstellt_am >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+          )
     ");
 
     $stmtUsers->execute();

@@ -505,9 +505,9 @@ function buildNotificationDeeplink(array $notification): ?string
                 ? '/user/' . $recipientId . '?systemmeldungId=' . (int)$notification['referenz_id'] . '&notificationId=' . (int)$notification['id']
                 : null;
         case 'engagement':
-            return '/challenge';
+            return !empty($data['deeplink']) ? (string)$data['deeplink'] : '/challenge';
         case 'photo_challenge':
-            return '/photo-challenge/' . (int)$notification['referenz_id'];
+            return !empty($data['deeplink']) ? (string)$data['deeplink'] : '/photo-challenge/' . (int)$notification['referenz_id'];
         case 'mention':
             if (isset($data['reference_type'])) {
                 if ($data['reference_type'] === 'checkin_kommentar') {

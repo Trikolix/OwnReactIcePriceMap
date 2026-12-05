@@ -1,7 +1,6 @@
 <?php
 
 require_once __DIR__ . '/auth.php';
-require_once __DIR__ . '/../evaluators/SecretClickAwardEvaluator.php';
 
 function getSeasonalCampaignConfig(string $campaignId): ?array
 {
@@ -19,6 +18,24 @@ function getSeasonalCampaignConfig(string $campaignId): ?array
                 'name' => 'Osterhasenwerkstatt auf der Osterinsel',
                 'lat' => -27.1219,
                 'lng' => -109.3663,
+            ],
+        ],
+        'christmas_2026' => [
+            'id' => 'christmas_2026',
+            'period_start' => '2026-12-01 00:00:00',
+            'period_end' => '2027-01-06 23:59:59',
+            'present_period_start' => '2026-12-23 00:00:00',
+            'present_period_end' => '2027-01-01 23:59:59',
+            'elf_min_zoom' => 11,
+            'workshop_min_zoom' => 6,
+            'award_action_key' => 'hideout_found',
+            'award_level' => 4,
+            'visible_spawn_probability' => 64,
+            'photo_votes_per_bonus_hint' => 5,
+            'workshop_location' => [
+                'name' => 'Geheime Weihnachts-Eiswerkstatt am Polarkreis (Rovaniemi, Lappland)',
+                'lat' => 66.5436,
+                'lng' => 25.8473,
             ],
         ],
     ];
@@ -831,9 +848,23 @@ function normalizeEasterProgressRow(
 
 function grantSeasonalActionAward(PDO $pdo, string $campaignId, string $actionKey, int $userId): array
 {
+    require_once __DIR__ . '/../evaluators/SecretClickAwardEvaluator.php';
+
     if ($campaignId === 'easter_2026' && $actionKey === 'hideout_found') {
         $evaluator = new SecretClickAwardEvaluator();
         return $evaluator->evaluate($userId, 2);
+    }
+
+    if ($campaignId === 'christmas_2026' && $actionKey === 'hideout_found') {
+        $config = getSeasonalCampaignConfig('christmas_2026');
+        $awardLevel = (int)($config['award_level'] ?? 4);
+        $evaluator = new SecretClickAwardEvaluator();
+        $achievements = $evaluator->evaluate($userId, $awardLevel);
+        if (!empty($achievements)) {
+            require_once __DIR__ . '/levelsystem.php';
+            updateUserLevelIfChanged($pdo, $userId);
+        }
+        return $achievements;
     }
 
     return [];

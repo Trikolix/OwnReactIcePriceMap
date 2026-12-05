@@ -39,6 +39,14 @@ class SeasonalPresentEvaluator extends BaseAwardEvaluator {
                     4 => ['requireCheckin' => true, 'replaceLevel' => 3],
                 ]
             ],
+            [
+                'start' => '2026-12-23',
+                'end' => '2027-01-02',
+                'levels' => [
+                    5 => ['requireCheckin' => false, 'replaceLevel' => null],
+                    6 => ['requireCheckin' => true, 'replaceLevel' => 5],
+                ]
+            ],
             // Weitere Zeiträume/Festlichkeiten können hier ergänzt werden
         ];
 
@@ -51,7 +59,7 @@ class SeasonalPresentEvaluator extends BaseAwardEvaluator {
         }
 
         if ($activePeriod) {
-            $stmtCheckin = $pdo->prepare("SELECT COUNT(*) FROM checkins WHERE nutzer_id = :userId AND datum BETWEEN :start AND :end");
+            $stmtCheckin = $pdo->prepare("SELECT COUNT(*) FROM checkins WHERE nutzer_id = :userId AND datum >= :start AND datum < :end");
             $hasCheckin = [];
             foreach ($activePeriod['levels'] as $level => $info) {
                 if ($info['requireCheckin']) {

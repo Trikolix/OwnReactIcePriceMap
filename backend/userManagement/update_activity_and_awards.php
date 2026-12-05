@@ -30,6 +30,7 @@ require_once __DIR__ . '/../evaluators/SummerQrCountEvaluator.php';
 require_once __DIR__ . '/../evaluators/TourDeGlaceAwardEvaluator.php';
 require_once __DIR__ . '/../lib/auth.php';
 require_once __DIR__ . '/../lib/award_grants.php';
+require_once __DIR__ . '/../lib/christmas_campaign.php';
 
 $authData = requireAuth($pdo);
 $currentUserId = (int)$authData['user_id'];
@@ -90,6 +91,12 @@ try {
         } catch (Exception $e) {
             error_log("Fehler beim Evaluator " . get_class($evaluator) . ": " . $e->getMessage());
         }
+    }
+
+    try {
+        $newAwards = array_merge($newAwards, reconcileChristmasWorkshopAward($pdo, $currentUserId));
+    } catch (Throwable $e) {
+        error_log("Fehler bei Weihnachts-Award-Nachberechnung: " . $e->getMessage());
     }
 
     $newAwards = array_merge($newAwards, getPendingAwardPopups($pdo, $currentUserId));

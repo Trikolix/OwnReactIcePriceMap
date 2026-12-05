@@ -1,4 +1,4 @@
-﻿import userOfTheMonthImg from './user_of_the_month.png';
+import userOfTheMonthImg from './user_of_the_month.png';
 import { useEffect, useState } from 'react';
 import styled from 'styled-components';
 import {
@@ -61,7 +61,7 @@ const Header = ({ refreshShops }) => {
   const pendingShopChangeCount = usePendingShopChanges({ apiUrl, authToken, isAdmin, isLoggedIn, menuOpen });
   const now = new Date();
   const seasonalState = getResolvedSeasonalCampaigns(now, { isAdmin });
-  const seasonalActionCount = seasonalState.activeCampaigns.filter((campaign) => ['summer_2026', 'tour_de_glace_2026', 'tour_de_glace_femme_2026'].includes(campaign.id)).length;
+  const seasonalActionCount = seasonalState.activeCampaigns.filter((campaign) => ['christmas_2026', 'summer_2026', 'tour_de_glace_2026', 'tour_de_glace_femme_2026'].includes(campaign.id)).length;
   const actionHubCount = (activePhotoChallengeCount > 0 ? 1 : 0)
     + seasonalActionCount;
   const promoIconSrc = buildPublicAssetUrl('/assets/action_icon.png');

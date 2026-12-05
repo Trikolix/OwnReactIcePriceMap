@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import styled from 'styled-components';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { ChevronDown, History, Trophy } from 'lucide-react';
 import { useUser } from '../context/UserContext';
 import { buildPublicAssetUrl } from '../utils/assets.jsx';
@@ -10,6 +10,7 @@ import {
   isTourDeGlaceResultsHighlight,
 } from '../features/seasonal/campaigns';
 import EasterCampaignPanel from '../features/seasonal/EasterCampaignPanel';
+import ChristmasCampaignPanel from '../features/seasonal/ChristmasCampaignPanel';
 import SummerCampaignPanel from '../features/seasonal/SummerCampaignPanel';
 import SummerCampaignResultsPanel from '../features/seasonal/SummerCampaignResultsPanel';
 import TourDeGlacePanel from '../features/seasonal/TourDeGlacePanel';
@@ -36,6 +37,7 @@ const formatVoteCount = (count) => `${count} ${count === 1 ? 'Stimme' : 'Stimmen
 
 const TASK_IMAGES = {
   photo_challenge: '/assets/photo_challenge_icon.png',
+  christmas: '/assets/christmas_elf.png',
   tour_de_glace: '/assets/tour-de-glace/tour_egg.png',
   tour_de_glace_femme: '/assets/tour-de-glace/TourDeGlaceFemmes.png',
   summer: '/assets/summer_action_logo2.png',
@@ -109,6 +111,7 @@ const getPhotoChallengeVoteSummary = (challenges = []) => challenges.reduce((sum
 
 const ActionsOverviewModal = ({ open, onClose, isLoggedIn, onLogin, fullPage = false }) => {
   const apiUrl = import.meta.env.VITE_API_BASE_URL;
+  const location = useLocation();
   const { userId } = useUser();
   const isAdmin = Number(userId) === 1;
   const now = useMemo(() => new Date(), [open]);
@@ -139,6 +142,18 @@ const ActionsOverviewModal = ({ open, onClose, isLoggedIn, onLogin, fullPage = f
   const detailPanelRef = useRef(null);
   const shouldScrollToDetailRef = useRef(false);
   const LEADERBOARD_COLLAPSED_COUNT = 10;
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const params = new URLSearchParams(location.search);
+    const requestedCampaign = params.get('campaign');
+    if (requestedCampaign && campaigns.some((campaign) => campaign.id === requestedCampaign)) {
+      shouldScrollToDetailRef.current = true;
+      setActiveDetailPanel(requestedCampaign);
+    }
+  }, [open, location.search, campaigns]);
 
   const openDetailPanel = (campaignId, { toggle = false } = {}) => {
     shouldScrollToDetailRef.current = true;
@@ -308,6 +323,11 @@ const ActionsOverviewModal = ({ open, onClose, isLoggedIn, onLogin, fullPage = f
     ? now >= tourCampaign.schedule.start
     : false;
   const summerCampaign = displayCampaigns.find((campaign) => campaign.id === 'summer_2026');
+  const christmasCampaign = displayCampaigns.find((campaign) => campaign.id === 'christmas_2026');
+  const christmasResultsHighlighted = christmasCampaign?.status === CAMPAIGN_STATUS.RESULTS
+    && christmasCampaign?.schedule?.resultsHighlightEnd
+    && now < christmasCampaign.schedule.resultsHighlightEnd;
+  const christmasResultsArchived = christmasCampaign?.status === CAMPAIGN_STATUS.RESULTS && !christmasResultsHighlighted;
   const birthdayCampaign = displayCampaigns.find((campaign) => campaign.id === 'birthday_2026');
   const olympicsCampaign = displayCampaigns.find((campaign) => campaign.id === 'olympics_2026');
   const femmeCampaign = displayCampaigns.find((campaign) => campaign.id === 'tour_de_glace_femme_2026');
@@ -424,19 +444,44 @@ const ActionsOverviewModal = ({ open, onClose, isLoggedIn, onLogin, fullPage = f
       ctaLabel: activeDetailPanel === 'summer_2026' ? 'Schließen' : 'Sammlung öffnen',
       onClick: () => openDetailPanel('summer_2026', { toggle: true }),
     },
+    christmasCampaign?.status === CAMPAIGN_STATUS.ACTIVE && {
+      id: 'christmas-campaign-2026',
+      type: 'christmas',
+      title: 'Weihnachtsaktion 2026: Wichteljagd',
+      description: 'Verfolge den Weihnachtswichtel auf der Karte, tausche Foto-Challenge-Stimmen gegen Tipps und finde die Eis-Werkstatt in Lappland.',
+      statusLabel: 'Läuft',
+      statusTone: 'active',
+      priority: 2,
+      ctaLabel: activeDetailPanel === 'christmas_2026' ? 'Schließen' : 'Wichteljagd öffnen',
+      onClick: () => openDetailPanel('christmas_2026', { toggle: true }),
+    },
   ].filter(Boolean).sort((left, right) => left.priority - right.priority);
   const pageTaskItems = fullPage ? taskItems.filter((task) => ['photo_challenge', 'challenge'].includes(task.type)) : taskItems;
   const visibleTasks = fullPage || showAllTasks ? pageTaskItems : pageTaskItems.slice(0, 3);
   const actionCampaignCards = displayCampaigns.filter((campaign) => (
-    ['summer_2026', 'tour_de_glace_2026', 'tour_de_glace_femme_2026'].includes(campaign.id)
+    ['christmas_2026', 'summer_2026', 'tour_de_glace_2026', 'tour_de_glace_femme_2026'].includes(campaign.id)
     && (
       campaign.status === CAMPAIGN_STATUS.ACTIVE
+      || (campaign.id === 'christmas_2026' && christmasResultsHighlighted)
       || (campaign.id === 'tour_de_glace_2026' && tourResultsHighlighted)
       || (campaign.id === 'tour_de_glace_femme_2026' && femmeResultsHighlighted)
     )
   ));
   const activeActionCampaign = actionCampaignCards.find((campaign) => campaign.id === activeDetailPanel);
   const renderCampaignPanel = (campaign) => {
+    if (campaign.id === 'christmas_2026') {
+      return (
+        <ChristmasCampaignPanel
+          key={campaign.id}
+          campaign={campaign}
+          isLoggedIn={isLoggedIn}
+          onLogin={onLogin}
+          onClose={onClose}
+          archived={christmasResultsArchived}
+        />
+      );
+    }
+
     if (campaign.id === 'summer_2026') {
       return (
         <SummerCampaignPanel
@@ -617,7 +662,18 @@ const ActionsOverviewModal = ({ open, onClose, isLoggedIn, onLogin, fullPage = f
     </>
   );
 
+  const renderChristmasArchive = () => (
+    <>
+      <Hint>
+        Die Weihnachtsaktion 2026 lief vom <strong>1. Dezember 2026</strong> bis zum <strong>6. Januar 2027</strong>.
+        Dein Wichteljagd-Fortschritt und die 4 Adventslichter bleiben hier sichtbar.
+      </Hint>
+      <TourArchivePanelWrap>{renderCampaignPanel(christmasCampaign)}</TourArchivePanelWrap>
+    </>
+  );
+
   const archiveEntries = [
+    { id: 'christmas_2026', campaign: christmasCampaign, title: 'Weihnachtsaktion 2026', summary: 'Wichteljagd nach Lappland, Adventslichter und Feiertags-Geschenk', render: renderChristmasArchive, visible: christmasResultsArchived },
     { id: 'summer_2026', campaign: summerCampaign, title: 'Sommer-Sammelaktion 2026', summary: 'Abschlussrangliste, gesammelte Karten und Ergebnisse der Eisdielen', render: () => <SummerCampaignResultsPanel onClose={onClose} />, visible: summerCampaign?.status === CAMPAIGN_STATUS.RESULTS },
     { id: 'tour_de_glace_femme_2026', campaign: femmeCampaign, title: 'Tour de Glace Femmes 2026', summary: 'Gesamtwertung, Etappentipps und kombinierte Rangliste', render: renderFemmeArchive, visible: femmeResultsArchived },
     { id: 'tour_de_glace_2026', campaign: tourCampaign, title: 'Tour de Glace 2026', summary: 'Ranglisten, Trikots, Etappentipps und Awards', render: renderTourArchive, visible: tourResultsArchived },
@@ -699,32 +755,38 @@ const ActionsOverviewModal = ({ open, onClose, isLoggedIn, onLogin, fullPage = f
                 <CampaignSummaryCard key={campaign.id} $fullPage={fullPage}>
                   <CampaignSummaryTop>
                     <CampaignSummaryImage
-                      src={buildPublicAssetUrl(campaign.id === 'tour_de_glace_2026'
-                        ? TASK_IMAGES.tour_de_glace
-                        : campaign.id === 'tour_de_glace_femme_2026'
-                          ? TASK_IMAGES.tour_de_glace_femme
-                          : TASK_IMAGES.summer)}
+                      src={buildPublicAssetUrl(campaign.id === 'christmas_2026'
+                        ? TASK_IMAGES.christmas
+                        : campaign.id === 'tour_de_glace_2026'
+                          ? TASK_IMAGES.tour_de_glace
+                          : campaign.id === 'tour_de_glace_femme_2026'
+                            ? TASK_IMAGES.tour_de_glace_femme
+                            : TASK_IMAGES.summer)}
                       alt=""
                     />
                     <CampaignSummaryBody>
                       <strong>{campaign.title}</strong>
                       <span>
-                        {campaign.id === 'tour_de_glace_2026'
-                          ? 'Ranglisten, Trikots, Etappentipps und Awards'
-                          : campaign.id === 'tour_de_glace_femme_2026'
-                            ? 'Tour-Tipps, Etappentipps und tägliche Easter-Eggs'
-                            : 'Sammelalbum, Aufgaben und Fortschritt'}
+                        {campaign.id === 'christmas_2026'
+                          ? 'Wichteljagd nach Lappland, Foto-Challenge-Tipps & 4 Adventslichter'
+                          : campaign.id === 'tour_de_glace_2026'
+                            ? 'Ranglisten, Trikots, Etappentipps und Awards'
+                            : campaign.id === 'tour_de_glace_femme_2026'
+                              ? 'Tour-Tipps, Etappentipps und tägliche Easter-Eggs'
+                              : 'Sammelalbum, Aufgaben und Fortschritt'}
                       </span>
                     </CampaignSummaryBody>
                   </CampaignSummaryTop>
                   <TaskButton type="button" onClick={() => openDetailPanel(campaign.id, { toggle: true })}>
                     {activeDetailPanel === campaign.id
                       ? 'Schließen'
-                      : campaign.id === 'tour_de_glace_2026'
-                        ? 'Rückblick öffnen'
-                        : campaign.id === 'tour_de_glace_femme_2026'
-                          ? 'Tippspiel öffnen'
-                          : 'Sammlung öffnen'}
+                      : campaign.id === 'christmas_2026'
+                        ? 'Wichteljagd öffnen'
+                        : campaign.id === 'tour_de_glace_2026'
+                          ? 'Rückblick öffnen'
+                          : campaign.id === 'tour_de_glace_femme_2026'
+                            ? 'Tippspiel öffnen'
+                            : 'Sammlung öffnen'}
                   </TaskButton>
                 </CampaignSummaryCard>
               ))}

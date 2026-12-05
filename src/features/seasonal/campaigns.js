@@ -43,6 +43,9 @@ export const seasonalCampaignDefinitions = [
     headerLogo: headerWideChristmas,
     teaserIcon: '/assets/christmas_elf.png',
     getStatus(now = new Date()) {
+      if (now < new Date('2027-12-01T00:00:00+01:00')) {
+        return CAMPAIGN_STATUS.ARCHIVED;
+      }
       const month = now.getMonth();
       const day = now.getDate();
       const isChristmasSeason = (month === 11 && day >= 1) || (month === 0 && day <= 6);
@@ -178,6 +181,40 @@ export const seasonalCampaignDefinitions = [
     getStatus(now = new Date()) {
       if (now < this.schedule.preStart) return CAMPAIGN_STATUS.UPCOMING;
       if (isWithinRange(now, this.schedule.preStart, this.schedule.endExclusive)) return CAMPAIGN_STATUS.ACTIVE;
+      return CAMPAIGN_STATUS.RESULTS;
+    },
+  },
+  {
+    id: 'christmas_2026',
+    title: 'Weihnachtsaktion 2026',
+    kind: 'campaign',
+    promoPriority: 25,
+    visualTheme: 'christmas',
+    headerLogo: headerWideChristmas,
+    teaserIcon: '/assets/christmas_elf.png',
+    schedule: {
+      start: new Date('2026-12-01T00:00:00+01:00'),
+      endExclusive: new Date('2027-01-07T00:00:00+01:00'),
+      resultsHighlightEnd: new Date('2027-01-14T00:00:00+01:00'),
+    },
+    mapRules: {
+      elfMinZoom: 11,
+      workshopMinZoom: 6,
+    },
+    api: {
+      progress: '/api/christmas_elf_progress.php',
+      hop: '/api/christmas_elf_hop.php',
+      dailyHint: '/api/christmas_elf_daily_hint.php',
+      photoVoteHint: '/api/christmas_photo_vote_hint.php',
+      workshopDiscover: '/api/christmas_workshop_discover.php',
+    },
+    getStatus(now = new Date()) {
+      if (now < this.schedule.start) {
+        return CAMPAIGN_STATUS.UPCOMING;
+      }
+      if (isWithinRange(now, this.schedule.start, this.schedule.endExclusive)) {
+        return CAMPAIGN_STATUS.ACTIVE;
+      }
       return CAMPAIGN_STATUS.RESULTS;
     },
   },

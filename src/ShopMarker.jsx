@@ -3,6 +3,7 @@ import L from "leaflet";
 
 const EASTER_BUNNY_ASSET = "/assets/easter-marker-bunny.png";
 const EASTER_BUNNY_FALLBACK_ASSET = "/assets/easter-bunny.png";
+const CHRISTMAS_ELF_ASSET = "/assets/christmas_elf.png";
 const EASTER_EGG_PALETTES = [
   { shell: "linear-gradient(180deg, #ffb7c8 0%, #ff8ba7 100%)", stripeA: "#fff7b8", stripeB: "#f35b8c", dot: "#ffffff", text: "#5f1833" },
   { shell: "linear-gradient(180deg, #b9f3ff 0%, #72d6ff 100%)", stripeA: "#ffffff", stripeB: "#2aa9d9", dot: "#fff3a3", text: "#15435b" },
@@ -54,6 +55,7 @@ const ShopMarker = ({
   isFocused = false,
   seasonalVariant = null,
   encounterBunny = false,
+  encounterElf = false,
 }) => {
   const getColorForValue = (value, status) => {
     const iconOpacity = getMarkerOpacity(status);
@@ -155,20 +157,33 @@ const ShopMarker = ({
       style="${bunnyStyle}"
     />
   ` : "";
+  const elfStyle = `position:absolute; top:-26px; ${bunnyOnLeft ? "left:-8px; transform:rotate(-4deg);" : "right:-8px; transform:scaleX(-1) rotate(4deg);"} width:${isFocused ? 54 : 50}px; height:auto; z-index:0; pointer-events:auto; cursor:pointer; filter:drop-shadow(0 7px 14px rgba(0,0,0,0.32));`;
+  const elfHtml = encounterElf ? `
+    <img
+      src="${CHRISTMAS_ELF_ASSET}"
+      alt=""
+      aria-hidden="true"
+      title="Weihnachtswichtel"
+      class="shop-marker-bunny shop-marker-elf--encounter"
+      style="${elfStyle}"
+    />
+  ` : "";
   const defaultMarkerHtml = `
-    <div class="price-icon-wrapper" style="position:relative; width:${size}px; height:${size}px;">
-      <div class="price-icon-circle" style="background-color:${backgroundColor}; color:${textColor}; text-align:center; border-radius:50%; width:${size}px; height:${size}px; border:3px solid ${borderColor}; box-shadow:${focusGlow}; font-weight:400; font-size:${isFocused ? 12 : 11}px; font-family:'Segoe UI', Tahoma, Arial, sans-serif; line-height:1; white-space:nowrap; display:flex; align-items:center; justify-content:center; padding:0 4px; transform:${isFocused ? "scale(1.05)" : "scale(1)"}; box-sizing:border-box;">
+    <div class="price-icon-wrapper" style="position:relative; width:${size}px; height:${size}px; overflow:visible;">
+      ${elfHtml}
+      <div class="price-icon-circle" style="position:relative; z-index:1; background-color:${backgroundColor}; color:${textColor}; text-align:center; border-radius:50%; width:${size}px; height:${size}px; border:3px solid ${borderColor}; box-shadow:${focusGlow}; font-weight:400; font-size:${isFocused ? 12 : 11}px; font-family:'Segoe UI', Tahoma, Arial, sans-serif; line-height:1; white-space:nowrap; display:flex; align-items:center; justify-content:center; padding:0 4px; transform:${isFocused ? "scale(1.05)" : "scale(1)"}; box-sizing:border-box;">
         ${escapedValue}
       </div>
       ${challengeBadgeHtml}
     </div>
   `;
   const secondaryMarkerHtml = `
-    <div style="position:relative; width:${size}px; height:${size}px;">
-      <div title="${placeType === "restaurant" ? "Restaurant/Café mit Eisangebot" : "Temporärer Eisstand"}" style="width:${size}px; height:${size}px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; border:3px solid #ffffff; border-radius:${placeType === "restaurant" ? "12px" : "50% 50% 50% 0"}; transform:${placeType === "temporary_stand" ? "rotate(-45deg)" : "none"}; background:${secondaryMarkerBackground}; box-shadow:${focusGlow}; opacity:${markerOpacity}; font-size:${secondarySymbolSize}px;">
+    <div style="position:relative; width:${size}px; height:${size}px; overflow:visible;">
+      ${elfHtml}
+      <div title="${placeType === "restaurant" ? "Restaurant/Café mit Eisangebot" : "Temporärer Eisstand"}" style="position:relative; z-index:1; width:${size}px; height:${size}px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; border:3px solid #ffffff; border-radius:${placeType === "restaurant" ? "12px" : "50% 50% 50% 0"}; transform:${placeType === "temporary_stand" ? "rotate(-45deg)" : "none"}; background:${secondaryMarkerBackground}; box-shadow:${focusGlow}; opacity:${markerOpacity}; font-size:${secondarySymbolSize}px;">
         <span style="transform:${placeType === "temporary_stand" ? "rotate(45deg)" : "none"}; line-height:1;">${placeType === "restaurant" ? "🍽" : "⏱"}</span>
       </div>
-      <span style="position:absolute; right:-7px; bottom:-5px; min-width:20px; padding:2px 4px; border-radius:999px; background:#ffffff; color:#3d2c00; border:1px solid rgba(47,33,0,.14); box-shadow:0 2px 6px rgba(0,0,0,.2); font-size:9px; font-weight:800; text-align:center;">${escapedValue}</span>
+      <span style="position:absolute; right:-7px; bottom:-5px; z-index:2; min-width:20px; padding:2px 4px; border-radius:999px; background:#ffffff; color:#3d2c00; border:1px solid rgba(47,33,0,.14); box-shadow:0 2px 6px rgba(0,0,0,.2); font-size:9px; font-weight:800; text-align:center;">${escapedValue}</span>
     </div>
   `;
   const easterMarkerHtml = `
@@ -210,6 +225,13 @@ const ShopMarker = ({
           const clickedBunny = event?.originalEvent?.target?.closest?.('.shop-marker-bunny--encounter');
           if (clickedBunny) {
             window.dispatchEvent(new CustomEvent('seasonal:easter-bunny-click', {
+              detail: { shopId: Number(shop.eisdielen_id) },
+            }));
+            return;
+          }
+          const clickedElf = event?.originalEvent?.target?.closest?.('.shop-marker-elf--encounter');
+          if (clickedElf) {
+            window.dispatchEvent(new CustomEvent('seasonal:christmas-elf-click', {
               detail: { shopId: Number(shop.eisdielen_id) },
             }));
             return;
