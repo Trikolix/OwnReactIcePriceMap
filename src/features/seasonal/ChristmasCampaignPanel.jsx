@@ -89,7 +89,7 @@ const ChristmasCampaignPanel = ({ campaign, isLoggedIn, onLogin, onClose, archiv
     if (progress.completed) {
       return 'Die Weihnachts-Eiswerkstatt in Lappland ist gefunden. Der Secret Award für 2026 ist gesichert!';
     }
-    return `Du hast den Weihnachtswichtel bereits ${trackedHops} Mal aufgespürt. Suche auf der Karte nach der kleinen Wichtelmütze an den Eisdielen-Markern und folge den Spuren nach Lappland.`;
+    return `Du hast den Weihnachtswichtel bereits ${trackedHops} Mal aufgespürt. Tipp ihn auf der Karte an, beantworte seine Quizfrage zu Weihnachten, Eis & Winter richtig und sammle so neue Hinweise nach Lappland.`;
   }, [progress, trackedHops]);
 
   const handleDailyHintClaim = async () => {
@@ -186,6 +186,7 @@ const ChristmasCampaignPanel = ({ campaign, isLoggedIn, onLogin, onClose, archiv
                 )}
                 <ProgressMeta>
                   <span>Wichtel-Sprünge: {trackedHops}</span>
+                  <span>Quiz gelöst: {Number(progress.quiz_correct_count || 0)}</span>
                   <span>Gesammelte Tipps: {totalHintsFound}</span>
                   <span>{progress.daily_hint_available ? 'Tageshinweis bereit' : 'Tageshinweis heute geholt'}</span>
                 </ProgressMeta>

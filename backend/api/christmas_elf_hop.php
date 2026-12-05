@@ -31,7 +31,8 @@ if ($phase !== 'active') {
 
 $auth = requireAuth($pdo);
 $userId = (int)$auth['user_id'];
-$context = getEasterMapContextFromRequest();
+$payload = readSeasonalJsonBody();
+$context = getEasterMapContextFromPayload($payload);
 $normalized = normalizeChristmasProgressRow($pdo, $userId, $config, false, $context);
 $row = $normalized['row'];
 $history = $normalized['path'];
@@ -61,6 +62,29 @@ if (empty($progress['current_target'])) {
     exit;
 }
 
+$quizId = trim((string)($payload['quiz_id'] ?? ''));
+$answerIndex = isset($payload['answer_index']) && is_numeric($payload['answer_index'])
+    ? (int)$payload['answer_index']
+    : null;
+
+if ($answerIndex === null || $answerIndex < 0 || $answerIndex > 3) {
+    http_response_code(422);
+    echo json_encode([
+        'success' => false,
+        'phase' => $phase,
+        'message' => 'Bitte beantworte zuerst die Quizfrage des Weihnachtswichtels.',
+        'progress' => $progress,
+        'rules' => $normalized['rules'],
+        'achievements' => [],
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+$askedQuizIds = array_values(array_filter(array_map('strval', decodeJsonArray($row['asked_quiz_ids_json'] ?? null))));
+$hopCountBefore = (int)($row['hop_count'] ?? 0);
+$evaluatedQuiz = evaluateChristmasQuizAnswer($quizId, $answerIndex, $userId, $askedQuizIds, $hopCountBefore);
+$isCorrect = !empty($evaluatedQuiz['is_correct']);
+
 $currentTarget = $progress['current_target'];
 $origin = [
     'lat' => (float)$currentTarget['lat'],
@@ -89,15 +113,22 @@ if (!$selection || empty($selection['target'])) {
 
 $nextTarget = $selection['target'];
 $direction = $selection['direction'];
-$nextHopCount = ((int)($row['hop_count'] ?? 0)) + 1;
+$nextHopCount = $hopCountBefore + 1;
 $updatedHistory = appendEasterHistory($history, $nextTarget);
+
+$askedQuizIds[] = (string)$evaluatedQuiz['quiz']['id'];
+$askedQuizIds = array_values(array_unique($askedQuizIds));
+if (count($askedQuizIds) > 50) {
+    $askedQuizIds = array_slice($askedQuizIds, -50);
+}
 
 $stmt = $pdo->prepare(
     "UPDATE christmas_elf_progress
      SET current_location_json = :current_location_json,
          path_json = :path_json,
          current_index = :current_index,
-         hop_count = :hop_count
+         hop_count = :hop_count,
+         asked_quiz_ids_json = :asked_quiz_ids_json
      WHERE user_id = :user_id"
 );
 $stmt->execute([
@@ -105,30 +136,36 @@ $stmt->execute([
     'path_json' => encodeJsonValue($updatedHistory),
     'current_index' => $nextHopCount,
     'hop_count' => $nextHopCount,
+    'asked_quiz_ids_json' => encodeJsonValue($askedQuizIds),
     'user_id' => $userId,
 ]);
 
-$normalized = normalizeChristmasProgressRow($pdo, $userId, $config, false, $context);
-$foundHints = (int)($normalized['progress']['total_hints_found'] ?? 0);
-$encounterType = random_int(1, 100) <= getWorkshopHintChanceForHopCount($nextHopCount) ? 'workshop' : 'direction';
-
-if ($encounterType === 'workshop') {
-    $stmt = $pdo->prepare(
+if ($isCorrect) {
+    $stmtReward = $pdo->prepare(
         "UPDATE christmas_elf_progress
-         SET workshop_hint_claims = workshop_hint_claims + 1
+         SET workshop_hint_claims = workshop_hint_claims + 1,
+             quiz_correct_count = quiz_correct_count + 1
          WHERE user_id = :user_id"
     );
-    $stmt->execute(['user_id' => $userId]);
-    $foundHints += 1;
+    $stmtReward->execute(['user_id' => $userId]);
+
+    $updatedFoundHints = ((int)($progress['total_hints_found'] ?? 0)) + 1;
+    $encounterType = 'workshop';
+    $hint = buildChristmasWorkshopHint($updatedFoundHints, $userId . '|xmas-quiz-win|' . $nextHopCount);
+    saveChristmasLastHint($pdo, $userId, $hint);
+    $directionNote = sprintf('Weitergezogen ist der Wichtel übrigens %s.', $direction['phrase']);
+    $message = $hint['text'];
+} else {
+    $encounterType = 'direction';
+    $hint = buildChristmasDirectionHint($direction, $userId . '|xmas-quiz-miss|' . $nextHopCount);
+    if (empty($row['last_hint_json'])) {
+        saveChristmasLastHint($pdo, $userId, $hint);
+    }
+    $directionNote = $hint['text'];
+    $message = $hint['text'];
 }
 
-$hint = $encounterType === 'direction'
-    ? buildChristmasDirectionHint($direction, $userId . '|xmas-hop|' . $nextHopCount . '|direction')
-    : buildChristmasWorkshopHint($foundHints, $userId . '|xmas-hop|' . $nextHopCount . '|workshop');
-
-saveChristmasLastHint($pdo, $userId, $hint);
 $normalized = normalizeChristmasProgressRow($pdo, $userId, $config, false, $context);
-$message = $hint['text'] ?? 'Der Weihnachtswichtel war schneller.';
 
 echo json_encode([
     'success' => true,
@@ -137,6 +174,16 @@ echo json_encode([
     'direction' => $direction,
     'message' => $message,
     'hint' => $hint,
+    'quiz_result' => [
+        'quiz_id' => (string)$evaluatedQuiz['quiz']['id'],
+        'is_correct' => $isCorrect,
+        'selected_index' => $answerIndex,
+        'correct_index' => $evaluatedQuiz['correct_index'],
+        'correct_option' => $evaluatedQuiz['correct_option'],
+        'fun_fact' => $evaluatedQuiz['fun_fact'],
+        'reward_hint' => $isCorrect ? $hint : null,
+        'direction_text' => $directionNote,
+    ],
     'progress' => $normalized['progress'],
     'rules' => $normalized['rules'],
     'achievements' => [],

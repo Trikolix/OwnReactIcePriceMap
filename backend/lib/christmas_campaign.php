@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/seasonal_campaigns.php';
+require_once __DIR__ . '/christmas_quiz.php';
 
 function ensureChristmasCampaignTables(PDO $pdo): void
 {
@@ -19,6 +20,8 @@ function ensureChristmasCampaignTables(PDO $pdo): void
             workshop_hint_claims INT NOT NULL DEFAULT 0,
             daily_hint_claims INT NOT NULL DEFAULT 0,
             photo_vote_hint_claims INT NOT NULL DEFAULT 0,
+            quiz_correct_count INT NOT NULL DEFAULT 0,
+            asked_quiz_ids_json LONGTEXT DEFAULT NULL,
             last_hint_claimed_on DATE DEFAULT NULL,
             last_hint_json LONGTEXT DEFAULT NULL,
             completed_at DATETIME DEFAULT NULL,
@@ -33,6 +36,8 @@ function ensureChristmasCampaignTables(PDO $pdo): void
     ensureTableColumn($pdo, 'christmas_elf_progress', 'workshop_hint_claims', 'INT NOT NULL DEFAULT 0');
     ensureTableColumn($pdo, 'christmas_elf_progress', 'daily_hint_claims', 'INT NOT NULL DEFAULT 0');
     ensureTableColumn($pdo, 'christmas_elf_progress', 'photo_vote_hint_claims', 'INT NOT NULL DEFAULT 0');
+    ensureTableColumn($pdo, 'christmas_elf_progress', 'quiz_correct_count', 'INT NOT NULL DEFAULT 0');
+    ensureTableColumn($pdo, 'christmas_elf_progress', 'asked_quiz_ids_json', 'LONGTEXT DEFAULT NULL');
     ensureTableColumn($pdo, 'christmas_elf_progress', 'last_hint_claimed_on', 'DATE DEFAULT NULL');
     ensureTableColumn($pdo, 'christmas_elf_progress', 'last_hint_json', 'LONGTEXT DEFAULT NULL');
     ensureTableColumn($pdo, 'christmas_elf_progress', 'completed_at', 'DATETIME DEFAULT NULL');
@@ -65,6 +70,8 @@ function createChristmasProgressRow(PDO $pdo, int $userId): array
         'workshop_hint_claims' => 0,
         'daily_hint_claims' => 0,
         'photo_vote_hint_claims' => 0,
+        'quiz_correct_count' => 0,
+        'asked_quiz_ids_json' => null,
         'last_hint_claimed_on' => null,
         'last_hint_json' => null,
         'completed_at' => null,
@@ -574,6 +581,8 @@ function normalizeChristmasProgressRow(
                  workshop_hint_claims = 0,
                  daily_hint_claims = 0,
                  photo_vote_hint_claims = 0,
+                 quiz_correct_count = 0,
+                 asked_quiz_ids_json = NULL,
                  last_hint_claimed_on = NULL,
                  last_hint_json = NULL,
                  completed_at = NULL
@@ -614,6 +623,11 @@ function normalizeChristmasProgressRow(
     $workshopHintCount = (int)($row['workshop_hint_claims'] ?? 0);
     $dailyHintCount = (int)($row['daily_hint_claims'] ?? 0);
     $photoVoteHintCount = (int)($row['photo_vote_hint_claims'] ?? 0);
+    $quizCorrectCount = (int)($row['quiz_correct_count'] ?? 0);
+    $askedQuizIds = array_values(array_filter(array_map('strval', decodeJsonArray($row['asked_quiz_ids_json'] ?? null))));
+    $currentQuiz = !$completed
+        ? sanitizeQuizForClient(selectNextChristmasQuizQuestion($userId, $askedQuizIds, $hopCount))
+        : null;
     $totalHints = getChristmasCollectedHintCountFromRow($row);
     $storedHint = decodeStoredChristmasHint($row['last_hint_json'] ?? null);
     $hint = buildChristmasAmbientHint($currentTarget, $hopCount, $totalHints, $completed, $storedHint);
@@ -642,8 +656,10 @@ function normalizeChristmasProgressRow(
             'workshop_hint_claims' => $workshopHintCount,
             'daily_hint_claims' => $dailyHintCount,
             'photo_vote_hint_claims' => $photoVoteHintCount,
+            'quiz_correct_count' => $quizCorrectCount,
             'total_hints_found' => $totalHints,
             'current_target' => $currentTarget,
+            'current_quiz' => $currentQuiz,
             'daily_hint_available' => ($row['last_hint_claimed_on'] ?? null) !== $today,
             'hint' => $hint,
             'photo_challenge' => $photoStatus,

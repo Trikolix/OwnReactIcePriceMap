@@ -274,11 +274,17 @@ const createEasterClusterIcon = (bunnyTargetShopId = null) => (cluster) => {
   });
 };
 
-const createDefaultClusterIcon = (cluster) => {
+const createDefaultClusterIcon = (elfTargetShopId = null) => (cluster) => {
   const count = cluster.getChildCount();
   const summary = getClusterMarkerSummary(cluster);
   const size = count < 10 ? 46 : count < 100 ? 52 : 60;
   const fontSize = count < 10 ? 17 : count < 100 ? 18 : 19;
+  const showClusterElf = elfTargetShopId !== null && cluster.getAllChildMarkers().some(
+    (marker) => Number(marker.options?.shopId) === Number(elfTargetShopId)
+  );
+  const clusterElfHtml = showClusterElf
+    ? `<img src="/assets/christmas_elf.png" alt="" aria-hidden="true" style="position:absolute; top:${Math.round(size * -0.42)}px; left:50%; transform:translateX(-50%) rotate(-4deg); width:${Math.round(size * 0.8)}px; height:auto; z-index:0; pointer-events:none; filter:drop-shadow(0 6px 12px rgba(0,0,0,0.28));" />`
+    : '';
   const accentColor = summary.teamChallenges
     ? '#087f8c'
     : summary.personalChallenges
@@ -292,10 +298,11 @@ const createDefaultClusterIcon = (cluster) => {
   return L.divIcon({
     className: 'ice-marker-cluster',
     html: `
-      <div style="position:relative; width:${size}px; height:${size}px;">
-        <div style="position:absolute; inset:0; border-radius:50%; background:linear-gradient(145deg,#fff7df 0%,#f5b544 100%); border:3px solid #ffffff; box-shadow:0 8px 22px rgba(47,36,16,0.28), inset 0 0 0 4px rgba(255,255,255,0.35);"></div>
-        <div style="position:absolute; inset:5px; border-radius:50%; border:3px solid ${accentColor}; opacity:0.9;"></div>
-        <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#3b2600; font-size:${fontSize}px; font-weight:900; font-family:'Segoe UI', Tahoma, Arial, sans-serif; line-height:1;">
+      <div style="position:relative; width:${size}px; height:${size}px; overflow:visible;">
+        ${clusterElfHtml}
+        <div style="position:absolute; inset:0; z-index:1; border-radius:50%; background:linear-gradient(145deg,#fff7df 0%,#f5b544 100%); border:3px solid #ffffff; box-shadow:0 8px 22px rgba(47,36,16,0.28), inset 0 0 0 4px rgba(255,255,255,0.35);"></div>
+        <div style="position:absolute; inset:5px; z-index:1; border-radius:50%; border:3px solid ${accentColor}; opacity:0.9;"></div>
+        <div style="position:absolute; inset:0; z-index:2; display:flex; align-items:center; justify-content:center; color:#3b2600; font-size:${fontSize}px; font-weight:900; font-family:'Segoe UI', Tahoma, Arial, sans-serif; line-height:1;">
           ${count}
         </div>
         ${createClusterStatusBadgesHtml(summary)}
@@ -2144,16 +2151,15 @@ const IceCreamRadar = () => {
   const tourDeGlaceFemmeActive = getCampaignStatus('tour_de_glace_femme_2026') === CAMPAIGN_STATUS.ACTIVE;
   const easterMapRules = easterCampaignDefinition?.mapRules || {};
   const christmasMapRules = christmasCampaignDefinition?.mapRules || {};
-  const seasonalAvailable = easterCampaignActive || christmasCampaignActive;
-  const seasonalMapVisible = seasonalAvailable && seasonalMapEnabled;
+  const seasonalMapVisible = easterCampaignActive && seasonalMapEnabled;
   const easterMapVisible = easterCampaignActive && seasonalMapVisible;
-  const christmasMapVisible = christmasCampaignActive && seasonalMapVisible;
+  const christmasMapVisible = christmasCampaignActive;
   const tourDeGlaceMapVisible = tourDeGlaceActive;
   const tourDeGlaceFemmeMapVisible = tourDeGlaceFemmeActive;
   const seasonalMarkerVariant = easterMapVisible ? 'easter' : null;
   const clusterIconCreateFunction = seasonalMarkerVariant === 'easter'
     ? createEasterClusterIcon(easterEncounterState.bunnyShopId ?? null)
-    : createDefaultClusterIcon;
+    : createDefaultClusterIcon(christmasMapVisible ? (christmasEncounterState.elfShopId ?? null) : null);
   const seoKeywords = [
     'Ice-App',
     'Eispreise Deutschland',
@@ -2399,12 +2405,12 @@ const IceCreamRadar = () => {
           )}
           <ClusteringToggleControl clustering={clustering} onToggle={() => setClustering((prev) => !prev)} />
           <SeasonalViewToggleControl
-            enabled={seasonalAvailable}
+            enabled={easterCampaignActive}
             active={seasonalMapVisible}
             onToggle={() => setSeasonalMapEnabled((previous) => !previous)}
-            label={christmasCampaignActive ? '🎄' : 'Ei'}
-            titleActive={christmasCampaignActive ? 'Weihnachtswichtel ausblenden' : 'Osteransicht ausblenden'}
-            titleInactive={christmasCampaignActive ? 'Weihnachtswichtel einblenden' : 'Osteransicht einblenden'}
+            label="Ei"
+            titleActive="Osteransicht ausblenden"
+            titleInactive="Osteransicht einblenden"
           />
           <ZoomControl position="topright" />
           <LocateControl userPosition={userPosition} />

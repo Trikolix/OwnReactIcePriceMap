@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS `christmas_elf_progress` (
   `workshop_hint_claims` int NOT NULL DEFAULT '0',
   `daily_hint_claims` int NOT NULL DEFAULT '0',
   `photo_vote_hint_claims` int NOT NULL DEFAULT '0',
+  `quiz_correct_count` int NOT NULL DEFAULT '0',
+  `asked_quiz_ids_json` longtext DEFAULT NULL,
   `last_hint_claimed_on` date DEFAULT NULL,
   `last_hint_json` longtext DEFAULT NULL,
   `completed_at` datetime DEFAULT NULL,

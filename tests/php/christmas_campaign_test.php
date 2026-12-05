@@ -130,4 +130,34 @@ expectChristmasResult(
     'Eligible user past 120h cooldown with open votes receives push'
 );
 
+// 6. Christmas elf quiz checks
+$quizPool = getChristmasQuizQuestionPool();
+expectChristmasTrue(count($quizPool) >= 25, 'Quiz pool has at least 25 questions');
+foreach ($quizPool as $qId => $q) {
+    expectChristmasResult(count($q['options'] ?? []), 4, "Quiz {$qId} has 4 options");
+    $ci = $q['correct_index'] ?? -1;
+    expectChristmasTrue(is_int($ci) && $ci >= 0 && $ci <= 3, "Quiz {$qId} has valid correct_index");
+    expectChristmasTrue(!empty(trim((string)($q['fun_fact'] ?? ''))), "Quiz {$qId} has non-empty fun_fact");
+    $combined = strtolower($q['question'] . ' ' . implode(' ', $q['options']) . ' ' . $q['fun_fact']);
+    expectChristmasTrue(strpos($combined, 'rovaniemi') === false, "Quiz {$qId} does not spoil workshop city Rovaniemi");
+}
+
+$firstQuiz = selectNextChristmasQuizQuestion(42, [], 0);
+$clientQuiz = sanitizeQuizForClient($firstQuiz);
+expectChristmasTrue(!array_key_exists('correct_index', $clientQuiz), 'Client quiz payload never leaks correct_index');
+expectChristmasTrue(!array_key_exists('fun_fact', $clientQuiz), 'Client quiz payload omits fun_fact until answered');
+
+$allIdsExceptLast = array_slice(array_keys($quizPool), 0, count($quizPool) - 1);
+$remainingId = array_keys($quizPool)[count($quizPool) - 1];
+$selectedRemaining = selectNextChristmasQuizQuestion(42, $allIdsExceptLast, 5);
+expectChristmasResult($selectedRemaining['id'], $remainingId, 'Quiz selector avoids already asked IDs');
+
+$correctIdx = (int)$firstQuiz['correct_index'];
+$wrongIdx = ($correctIdx + 1) % 4;
+$rightEval = evaluateChristmasQuizAnswer($firstQuiz['id'], $correctIdx, 42, [], 0);
+$wrongEval = evaluateChristmasQuizAnswer($firstQuiz['id'], $wrongIdx, 42, [], 0);
+expectChristmasResult($rightEval['is_correct'], true, 'Correct answer evaluates as true');
+expectChristmasResult($wrongEval['is_correct'], false, 'Wrong answer evaluates as false');
+expectChristmasResult($wrongEval['correct_option'], $firstQuiz['options'][$correctIdx], 'Evaluation exposes correct option text');
+
 echo "Christmas campaign PHP tests passed\n";
