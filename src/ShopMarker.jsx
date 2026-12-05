@@ -11,6 +11,14 @@ const EASTER_EGG_PALETTES = [
   { shell: "linear-gradient(180deg, #d8c6ff 0%, #b48cff 100%)", stripeA: "#fff6a8", stripeB: "#7b5ed8", dot: "#ffffff", text: "#3f2a6c" },
   { shell: "linear-gradient(180deg, #c8f7bf 0%, #91dc7b 100%)", stripeA: "#fff7cc", stripeB: "#3c9c68", dot: "#ffffff", text: "#1e4b35" },
 ];
+const CHRISTMAS_BAUBLE_PALETTES = [
+  { shell: "radial-gradient(circle at 30% 28%, #ff9aa9 0%, #dc2626 48%, #7f1d1d 100%)", band: "#fde68a", text: "#7f1d1d" },
+  { shell: "radial-gradient(circle at 30% 28%, #86efac 0%, #15803d 50%, #064e3b 100%)", band: "#fcd34d", text: "#064e3b" },
+  { shell: "radial-gradient(circle at 30% 28%, #fef9c3 0%, #d97706 54%, #78350f 100%)", band: "#ffffff", text: "#78350f" },
+  { shell: "radial-gradient(circle at 30% 28%, #93c5fd 0%, #1d4ed8 50%, #1e3a8a 100%)", band: "#e2e8f0", text: "#1e3a8a" },
+  { shell: "radial-gradient(circle at 30% 28%, #e9d5ff 0%, #9333ea 50%, #581c87 100%)", band: "#fde68a", text: "#581c87" },
+  { shell: "radial-gradient(circle at 30% 28%, #a5f3fc 0%, #0891b2 50%, #164e63 100%)", band: "#ffffff", text: "#164e63" },
+];
 
 const getMarkerOpacity = (status) => {
   if (status === "permanent_closed") {
@@ -104,7 +112,9 @@ const ShopMarker = ({
   const isSecondaryPlace = placeType !== "ice_shop";
   const stableHash = getStableHash(`${shop.eisdielen_id}:${shop.name}:${shop.latitude}:${shop.longitude}`);
   const showEasterStyle = seasonalVariant === "easter" && !isSecondaryPlace;
+  const showChristmasStyle = seasonalVariant === "christmas" && !isSecondaryPlace;
   const easterPalette = EASTER_EGG_PALETTES[stableHash % EASTER_EGG_PALETTES.length];
+  const baublePalette = CHRISTMAS_BAUBLE_PALETTES[stableHash % CHRISTMAS_BAUBLE_PALETTES.length];
   const bunnyOnLeft = stableHash % 2 === 0;
   const size = isFocused ? 48 : 40;
   const borderColor = isFavorite ? "#ffd54a" : "#ffffff";
@@ -130,12 +140,15 @@ const ShopMarker = ({
         `).join("")}
       </div>`
     : "";
-  const markerWidth = showEasterStyle ? (isFocused ? 64 : 56) : size;
-  const markerHeight = showEasterStyle ? (isFocused ? 66 : 58) : size;
+  const markerWidth = showEasterStyle ? (isFocused ? 64 : 56) : showChristmasStyle ? (isFocused ? 58 : 50) : size;
+  const markerHeight = showEasterStyle ? (isFocused ? 66 : 58) : showChristmasStyle ? (isFocused ? 64 : 56) : size;
   const eggWidth = showEasterStyle ? (isFocused ? 46 : 40) : size;
   const eggHeight = showEasterStyle ? (isFocused ? 58 : 50) : size;
   const eggLeft = Math.round((markerWidth - eggWidth) / 2);
   const eggTop = Math.round((markerHeight - eggHeight) / 2);
+  const baubleSize = isFocused ? 48 : 42;
+  const baubleLeft = Math.round((markerWidth - baubleSize) / 2);
+  const baubleTop = Math.max(8, markerHeight - baubleSize - 1);
   const escapedValue = escapeHtml(formattedValue);
   const secondaryMarkerBackground = placeType === "restaurant"
     ? "linear-gradient(180deg,#7c6be8 0%,#4f46b8 100%)"
@@ -202,6 +215,21 @@ const ShopMarker = ({
       ${challengeBadgeHtml}
     </div>
   `;
+  const christmasMarkerHtml = `
+    <div class="price-icon-wrapper" style="position:relative; width:${markerWidth}px; height:${markerHeight}px; overflow:visible;">
+      ${elfHtml}
+      <div style="position:absolute; left:50%; top:${Math.max(0, baubleTop - 10)}px; transform:translateX(-50%); width:8px; height:8px; border-radius:50%; border:2px solid #f59e0b; box-sizing:border-box; z-index:1;"></div>
+      <div style="position:absolute; left:50%; top:${Math.max(3, baubleTop - 5)}px; transform:translateX(-50%); width:14px; height:7px; border-radius:3px 3px 2px 2px; background:linear-gradient(90deg, #b45309 0%, #fde047 50%, #b45309 100%); border:1px solid #92400e; box-sizing:border-box; z-index:2;"></div>
+      <div style="position:absolute; left:${baubleLeft}px; top:${baubleTop}px; width:${baubleSize}px; height:${baubleSize}px; border-radius:50%; background:${baublePalette.shell}; border:2.5px solid ${borderColor}; box-shadow:${focusGlow}; opacity:${markerOpacity}; transform:${isFocused ? "scale(1.05)" : "scale(1)"}; overflow:hidden; box-sizing:border-box; z-index:1;">
+        <div style="position:absolute; left:16%; top:13%; width:26%; height:22%; border-radius:50%; background:rgba(255,255,255,0.52); transform:rotate(-24deg);"></div>
+        <div style="position:absolute; left:-8%; top:42%; width:116%; height:14%; background:${baublePalette.band}; opacity:0.86; transform:rotate(-8deg);"></div>
+        <div style="position:absolute; left:50%; top:54%; transform:translate(-50%, -50%); max-width:86%; color:${baublePalette.text}; background:rgba(255,255,255,0.9); border:1px solid rgba(255,255,255,0.98); border-radius:999px; box-shadow:0 2px 6px rgba(0,0,0,0.22); padding:${isFocused ? "3px 6px" : "2px 5px"}; text-align:center; font-weight:800; font-size:${isFocused ? 11.5 : 10.5}px; font-family:'Segoe UI', Tahoma, Arial, sans-serif; line-height:1.05; white-space:nowrap; z-index:2;">
+          ${escapedValue}
+        </div>
+      </div>
+      ${challengeBadgeHtml ? `<div style="position:relative; z-index:3;">${challengeBadgeHtml}</div>` : ""}
+    </div>
+  `;
 
   return (
     <Marker
@@ -215,7 +243,7 @@ const ShopMarker = ({
       displayValue={displayValue}
       icon={L.divIcon({
         className: "price-icon",
-        html: showEasterStyle ? easterMarkerHtml : isSecondaryPlace ? secondaryMarkerHtml : defaultMarkerHtml,
+        html: showEasterStyle ? easterMarkerHtml : showChristmasStyle ? christmasMarkerHtml : isSecondaryPlace ? secondaryMarkerHtml : defaultMarkerHtml,
         iconSize: [markerWidth, markerHeight],
         iconAnchor: [Math.round(markerWidth / 2), Math.round(markerHeight / 2)],
         popupAnchor: [0, -Math.round(markerHeight / 2)],
