@@ -25,6 +25,7 @@ require_once __DIR__ . '/../lib/christmas_push_notifications.php';
 
 ensureUserNotificationSettingsSchema($pdo);
 ensureChristmasCampaignTables($pdo);
+ensureTableColumn($pdo, 'nutzer', 'last_engagement_notification_at', 'TIMESTAMP NULL DEFAULT NULL');
 
 $options = getopt('', ['milestone::', 'dry-run', 'force-window']);
 $requestedMilestone = (string)($options['milestone'] ?? 'auto');
