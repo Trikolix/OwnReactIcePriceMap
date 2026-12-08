@@ -27,10 +27,15 @@ $response = [
     'phase' => $phase,
     'requires_login' => !$auth,
     'rules' => [
-        'elf_min_zoom' => (int)($config['elf_min_zoom'] ?? 11),
+        'elf_min_zoom' => (int)($config['elf_min_zoom'] ?? 9),
         'workshop_min_zoom' => (int)($config['workshop_min_zoom'] ?? 6),
     ],
-    'workshop' => array_merge($config['workshop_location'], ['found' => false]),
+    'workshop' => [
+        'unlocked' => false,
+        'found' => false,
+        'requires_story_stage' => (int)($config['workshop_unlock_requirements']['story_stage'] ?? 1),
+        'requires_hints' => (int)($config['workshop_unlock_requirements']['total_hints'] ?? 3),
+    ],
 ];
 
 if (!$auth) {

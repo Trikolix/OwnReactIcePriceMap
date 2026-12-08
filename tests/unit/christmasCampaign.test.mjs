@@ -5,6 +5,13 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { buildNotificationDeeplink } from '../../src/utils/notificationRouting.js';
+import {
+  formatUnlockDateLabel,
+  getElfRepeatIntervalMs,
+  getScreenEdgeBubbleText,
+  isElfDismissed,
+  markElfDismissed,
+} from '../../src/features/seasonal/christmasElfHelpers.js';
 
 const require = createRequire(import.meta.url);
 const { build } = require('esbuild');
@@ -43,10 +50,15 @@ async function loadCampaignsModule() {
 test('christmas_2026 is active in December 2026 and supersedes christmas_legacy', async () => {
   const {
     CAMPAIGN_STATUS,
+    getCampaignDefinition,
     getCampaignStatus,
     getResolvedSeasonalCampaigns,
     getActionsOverviewCampaigns,
   } = await loadCampaignsModule();
+
+  const xmasDef = getCampaignDefinition('christmas_2026');
+  assert.equal(xmasDef?.mapRules?.elfMinZoom, 9);
+  assert.equal(xmasDef?.api?.storyAction, '/api/christmas_story_action.php');
 
   const dec2026 = new Date('2026-12-05T14:30:00+01:00');
   assert.equal(getCampaignStatus('christmas_2026', dec2026), CAMPAIGN_STATUS.ACTIVE);
@@ -83,4 +95,26 @@ test('notificationRouting resolves photo_challenge and engagement deeplinks', ()
     buildNotificationDeeplink({ typ: 'engagement', referenz_id: 0, zusatzdaten: '{}' }, 42),
     '/challenge'
   );
+});
+
+test('christmasElfHelpers format dates, bubbles, and dismiss cooldown cleanly', () => {
+  assert.equal(formatUnlockDateLabel('2026-12-11 00:00:00'), '11.12.');
+  assert.equal(getScreenEdgeBubbleText(null, false), 'Psst! Winterrätsel ❄️');
+  assert.equal(getScreenEdgeBubbleText({ active_stage: { stage_number: 2 } }, true), 'Etappe 2 ist offen!');
+  assert.equal(
+    getScreenEdgeBubbleText({ active_secret_station: { badge: 'Eis-Spur 1' } }, true),
+    'Eis-Spur 1 wartet!'
+  );
+  assert.equal(getElfRepeatIntervalMs({ has_open_action: true }), 125000);
+  assert.equal(getElfRepeatIntervalMs({ has_open_action: false }), 240000);
+
+  const mem = new Map();
+  const storage = {
+    getItem: (key) => mem.get(key) ?? null,
+    setItem: (key, val) => mem.set(key, val),
+  };
+  assert.equal(isElfDismissed(storage, 1000), false);
+  markElfDismissed(storage, 1000, 60000);
+  assert.equal(isElfDismissed(storage, 30000), true);
+  assert.equal(isElfDismissed(storage, 62000), false);
 });

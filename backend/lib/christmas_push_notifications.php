@@ -157,6 +157,24 @@ function hasPhotoChallengeRoundNotification(PDO $pdo, int $userId, int $challeng
     return false;
 }
 
+function resolveChristmasCampaignMilestone(string $today): ?string
+{
+    if ($today >= '2026-12-09' && $today <= '2026-12-11') {
+        return 'story_launch';
+    }
+    if ($today >= '2026-12-16' && $today <= '2026-12-20') {
+        return 'mid_advent';
+    }
+    if ($today >= '2026-12-22' && $today <= '2026-12-23') {
+        return 'story_finale';
+    }
+    if ($today === '2026-12-24') {
+        return 'present';
+    }
+
+    return null;
+}
+
 function hasChristmasMilestoneNotification(PDO $pdo, int $userId, string $milestone): bool
 {
     $stmt = $pdo->prepare("

@@ -1,26 +1,21 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
-import styled from 'styled-components';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { Marker, Popup, useMap, useMapEvents } from 'react-leaflet';
 import SystemModal from '../../components/SystemModal';
 import { buildPublicAssetUrl } from '../../utils/assets.jsx';
 import {
-  advanceChristmasElfHop,
   discoverChristmasWorkshop,
   fetchChristmasCampaignProgress,
+  submitChristmasStoryAction,
 } from './christmasApi';
 
-const DEFAULT_WORKSHOP_LOCATION = {
-  name: 'Geheime Weihnachts-Eiswerkstatt am Polarkreis (Rovaniemi, Lappland)',
-  lat: 66.5436,
-  lng: 25.8473,
+const EMPTY_WORKSHOP_STATE = {
+  unlocked: false,
   found: false,
 };
 
 const workshopIconUrl = buildPublicAssetUrl('/assets/santa-workshop.png');
 const elfIconUrl = buildPublicAssetUrl('/assets/christmas_elf.png');
-const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 
 const workshopIcon = L.divIcon({
   className: 'christmas-workshop-marker',
@@ -39,26 +34,30 @@ const workshopIcon = L.divIcon({
   popupAnchor: [0, -88],
 });
 
+const createSecretStationIcon = (badgeLabel = 'Eis-Spur') => L.divIcon({
+  className: 'christmas-secret-station-marker',
+  html: `
+    <div style="position:relative; width:96px; height:64px; display:flex; flex-direction:column; align-items:center; justify-content:center;">
+      <div style="width:42px; height:42px; border-radius:50%; background:radial-gradient(circle at 32% 28%, #e0f2fe 0%, #0284c7 60%, #1e3a8a 100%); border:2.5px solid #fef3c7; box-shadow:0 0 18px rgba(56, 189, 248, 0.72), 0 6px 14px rgba(15, 23, 42, 0.35); display:flex; align-items:center; justify-content:center; font-size:20px;">❄️</div>
+      <div style="margin-top:3px; padding:2px 8px; border-radius:999px; background:#0f172a; border:1.5px solid #fde68a; color:#fef3c7; font-size:10px; font-weight:800; white-space:nowrap; box-shadow:0 3px 10px rgba(0,0,0,0.28);">${String(badgeLabel)}</div>
+    </div>
+  `,
+  iconSize: [96, 64],
+  iconAnchor: [48, 32],
+  popupAnchor: [0, -28],
+});
+
 const elfIcon = L.divIcon({
   className: 'christmas-elf-standalone',
-  html: `<img src="${elfIconUrl}" alt="" style="width:58px;height:58px;object-fit:contain;filter:drop-shadow(0 4px 6px rgba(20,30,22,.35))" />`,
-  iconSize: [58, 58],
-  iconAnchor: [38, 48],
+  html: `<div style="position:relative;width:62px;height:62px;display:flex;align-items:center;justify-content:center;"><div style="position:absolute;inset:4px;border-radius:50%;background:radial-gradient(circle, rgba(254,240,138,0.65) 0%, rgba(254,240,138,0) 72%);pointer-events:none;"></div><img src="${elfIconUrl}" alt="" style="position:relative;width:58px;height:58px;object-fit:contain;filter:drop-shadow(0 0 8px rgba(250,204,21,0.55)) drop-shadow(0 4px 6px rgba(20,30,22,.35))" /></div>`,
+  iconSize: [62, 62],
+  iconAnchor: [31, 48],
 });
 
 const EMPTY_STATE = {
   loading: false,
   error: null,
   data: null,
-};
-
-const EMPTY_QUIZ_MODAL = {
-  open: false,
-  quiz: null,
-  submitting: false,
-  selectedIndex: null,
-  result: null,
-  error: null,
 };
 
 const normalizeShopCandidate = (shop) => {
@@ -93,7 +92,7 @@ const distanceInKm = (latA, lngA, latB, lngB) => {
   return 2 * earthRadiusKm * Math.asin(Math.min(1, Math.sqrt(a)));
 };
 
-const createMapContext = (map, shops) => {
+const createMapContext = (map, shops, options = {}) => {
   if (!map || !Array.isArray(shops)) {
     return null;
   }
@@ -130,11 +129,17 @@ const createMapContext = (map, shops) => {
     },
     visible_shops: visibleShops,
     nearby_shops: nearbyShops,
+    relocate_if_far: options.relocateIfFar ?? true,
+    force_relocate: Boolean(options.forceRelocate),
   };
 };
 
 const dispatchProgressEvent = (detail) => {
   window.dispatchEvent(new CustomEvent('seasonal:christmas-progress-updated', { detail }));
+};
+
+const dispatchOpenRiddleEvent = (detail) => {
+  window.dispatchEvent(new CustomEvent('seasonal:open-christmas-riddle', { detail }));
 };
 
 const ChristmasMapEncounter = ({
@@ -143,7 +148,7 @@ const ChristmasMapEncounter = ({
   shops = [],
   standaloneElf = false,
   currentZoom,
-  elfMinZoom = 11,
+  elfMinZoom = 9,
   workshopMinZoom = 6,
   isLoggedIn,
   setShowLoginModal,
@@ -153,21 +158,21 @@ const ChristmasMapEncounter = ({
   const [viewTick, setViewTick] = useState(0);
   const [state, setState] = useState(EMPTY_STATE);
   const [dialog, setDialog] = useState({ open: false, title: '', message: '' });
-  const [quizModal, setQuizModal] = useState(EMPTY_QUIZ_MODAL);
+  const lastAutoSyncAtRef = useRef(0);
 
   useMapEvents({
     moveend: () => setViewTick((tick) => tick + 1),
     zoomend: () => setViewTick((tick) => tick + 1),
   });
 
-  const loadProgress = useCallback(async (withContext = true) => {
+  const loadProgress = useCallback(async (withContext = true, options = {}) => {
     if (!enabled || !isLoggedIn || (!standaloneElf && !shops.length)) {
       return null;
     }
 
     setState((previous) => ({ ...previous, loading: true, error: null }));
     try {
-      const payload = withContext ? createMapContext(map, shops) : null;
+      const payload = withContext ? createMapContext(map, shops, options) : null;
       const data = await fetchChristmasCampaignProgress(payload);
       setState({ loading: false, error: null, data });
       return data;
@@ -183,18 +188,38 @@ const ChristmasMapEncounter = ({
       return;
     }
 
-    loadProgress(true);
+    loadProgress(true, { relocateIfFar: true });
   }, [enabled, isLoggedIn, shops.length, standaloneElf, loadProgress]);
 
+  const currentTarget = state.data?.progress?.current_target || null;
+  const finaleCompleted = Boolean(state.data?.progress?.finale_completed);
+
   useEffect(() => {
-    if (!enabled || !isLoggedIn || (!standaloneElf && !shops.length)) {
+    if (!enabled || !isLoggedIn || finaleCompleted || (!standaloneElf && !shops.length)) {
       return;
     }
 
-    if (!state.data?.progress?.current_target) {
-      loadProgress(true);
+    if (state.loading) {
+      return;
     }
-  }, [enabled, isLoggedIn, shops.length, standaloneElf, state.data?.progress?.current_target, viewTick, loadProgress]);
+
+    const center = map.getCenter();
+    const isMissingOrFar = !currentTarget || (
+      center
+      && distanceInKm(center.lat, center.lng, Number(currentTarget.lat), Number(currentTarget.lng)) > 60
+    );
+
+    if (!isMissingOrFar) {
+      return;
+    }
+
+    const now = Date.now();
+    if (now - lastAutoSyncAtRef.current < 2500) {
+      return;
+    }
+    lastAutoSyncAtRef.current = now;
+    loadProgress(true, { relocateIfFar: true });
+  }, [enabled, isLoggedIn, finaleCompleted, shops.length, standaloneElf, currentTarget, viewTick, state.loading, map, loadProgress]);
 
   useEffect(() => {
     const handleUpdate = (event) => {
@@ -202,26 +227,57 @@ const ChristmasMapEncounter = ({
         setState({ loading: false, error: null, data: event.detail.data });
         return;
       }
-      loadProgress(true);
+      loadProgress(true, { relocateIfFar: true });
+    };
+
+    const handleRelocateRequest = async () => {
+      if (!enabled || !isLoggedIn) {
+        return;
+      }
+      try {
+        const context = createMapContext(map, shops, { relocateIfFar: true, forceRelocate: true });
+        const data = await submitChristmasStoryAction({
+          action: 'relocate_elf',
+          ...(context || {}),
+        });
+        if (data?.progress) {
+          setState({ loading: false, error: null, data });
+          dispatchProgressEvent({ data });
+        }
+        setDialog({
+          open: true,
+          title: 'Wichtel gerufen',
+          message: data?.message || 'Der Weihnachtswichtel winkt jetzt aus einer Eisdiele in deiner Nähe!',
+        });
+      } catch (error) {
+        setDialog({
+          open: true,
+          title: 'Wichtel unterwegs',
+          message: error.message || 'Der Wichtel konnte gerade nicht gerufen werden.',
+        });
+      }
     };
 
     window.addEventListener('seasonal:christmas-progress-updated', handleUpdate);
+    window.addEventListener('seasonal:relocate-christmas-elf', handleRelocateRequest);
     return () => {
       window.removeEventListener('seasonal:christmas-progress-updated', handleUpdate);
+      window.removeEventListener('seasonal:relocate-christmas-elf', handleRelocateRequest);
     };
-  }, [loadProgress]);
+  }, [enabled, isLoggedIn, loadProgress, map, shops]);
 
-  const currentTarget = state.data?.progress?.current_target || null;
   const workshop = state.data?.workshop
     || state.data?.progress?.workshop
-    || DEFAULT_WORKSHOP_LOCATION;
+    || EMPTY_WORKSHOP_STATE;
+  const activeSecretStation = state.data?.progress?.active_secret_station || null;
+
   const elfVisible = useMemo(() => {
-    if (!enabled || !visible || !isLoggedIn || !currentTarget || currentZoom < elfMinZoom) {
+    if (!enabled || !visible || !isLoggedIn || finaleCompleted || !currentTarget || currentZoom < elfMinZoom) {
       return false;
     }
 
     return map.getBounds().contains([Number(currentTarget.lat), Number(currentTarget.lng)]);
-  }, [enabled, visible, isLoggedIn, currentTarget, currentZoom, elfMinZoom, map, viewTick]);
+  }, [enabled, visible, isLoggedIn, finaleCompleted, currentTarget, currentZoom, elfMinZoom, map, viewTick]);
 
   useEffect(() => {
     if (!onStateChange) {
@@ -248,7 +304,7 @@ const ChristmasMapEncounter = ({
       elfShopId: null,
       elfVisible: false,
       currentTarget: null,
-      workshop: DEFAULT_WORKSHOP_LOCATION,
+      workshop: EMPTY_WORKSHOP_STATE,
       completed: false,
       loading: false,
       error: null,
@@ -263,88 +319,18 @@ const ChristmasMapEncounter = ({
     });
   }, []);
 
-  const handleElfTrigger = useCallback(async () => {
+  const handleElfTrigger = useCallback(() => {
     if (!isLoggedIn) {
       setShowLoginModal(true);
       return;
     }
 
-    if (quizModal.open) {
-      return;
-    }
-
-    let quiz = state.data?.progress?.current_quiz || null;
-    if (!quiz) {
-      const freshData = await loadProgress(true);
-      quiz = freshData?.progress?.current_quiz || null;
-    }
-
-    if (!quiz) {
-      openDialog('Wichtel unterwegs', 'Der Weihnachtswichtel bereitet gerade ein neues Rätsel vor. Versuch es gleich noch einmal.');
-      return;
-    }
-
-    setQuizModal({
-      open: true,
-      quiz,
-      submitting: false,
-      selectedIndex: null,
-      result: null,
-      error: null,
+    dispatchOpenRiddleEvent({
+      source: 'map_elf',
+      data: state.data,
+      mapContext: createMapContext(map, shops, { relocateIfFar: true }),
     });
-  }, [isLoggedIn, loadProgress, openDialog, quizModal.open, setShowLoginModal, state.data?.progress?.current_quiz]);
-
-  const handleAnswerSelect = useCallback(async (optionIndex) => {
-    if (!quizModal.quiz || quizModal.submitting || quizModal.result) {
-      return;
-    }
-
-    setQuizModal((previous) => ({
-      ...previous,
-      submitting: true,
-      selectedIndex: optionIndex,
-      error: null,
-    }));
-
-    try {
-      const data = await advanceChristmasElfHop({
-        ...(createMapContext(map, shops) || {}),
-        quiz_id: quizModal.quiz.id,
-        answer_index: optionIndex,
-      });
-
-      if (data?.progress) {
-        setState({ loading: false, error: null, data });
-        dispatchProgressEvent({ data });
-      }
-      if (Array.isArray(data?.achievements) && data.achievements.length > 0) {
-        window.dispatchEvent(new CustomEvent('new-awards', { detail: data.achievements }));
-      }
-
-      const fallbackResult = {
-        quiz_id: quizModal.quiz.id,
-        is_correct: data?.encounter_type === 'workshop',
-        selected_index: optionIndex,
-        correct_index: optionIndex,
-        correct_option: quizModal.quiz.options?.[optionIndex] || '',
-        fun_fact: '',
-        reward_hint: data?.encounter_type === 'workshop' ? data?.hint : null,
-        direction_text: data?.message || '',
-      };
-
-      setQuizModal((previous) => ({
-        ...previous,
-        submitting: false,
-        result: data?.quiz_result || fallbackResult,
-      }));
-    } catch (error) {
-      setQuizModal((previous) => ({
-        ...previous,
-        submitting: false,
-        error: error.message || 'Die Antwort konnte gerade nicht geprüft werden.',
-      }));
-    }
-  }, [map, quizModal.quiz, quizModal.result, quizModal.submitting, shops]);
+  }, [isLoggedIn, map, setShowLoginModal, shops, state.data]);
 
   useEffect(() => {
     const handleElfClick = (event) => {
@@ -371,29 +357,89 @@ const ChristmasMapEncounter = ({
       return;
     }
 
+    if (state.data?.progress?.completed) {
+      dispatchOpenRiddleEvent({
+        source: 'workshop',
+        data: state.data,
+      });
+      return;
+    }
+
     try {
       const data = await discoverChristmasWorkshop();
       if (data?.progress) {
         setState({ loading: false, error: null, data });
         dispatchProgressEvent({ data });
       }
-      openDialog('Weihnachts-Eiswerkstatt entdeckt!', data?.message || 'Du hast die geheime Eiswerkstatt in Lappland gefunden.');
       if (Array.isArray(data?.achievements) && data.achievements.length > 0) {
         window.dispatchEvent(new CustomEvent('new-awards', { detail: data.achievements }));
       }
+
+      if (data?.progress?.story?.active_stage?.stage_number === 6) {
+        dispatchOpenRiddleEvent({
+          source: 'workshop',
+          data,
+          initialMessage: data?.message || 'Willkommen in der Weihnachts-Eiswerkstatt!',
+        });
+        return;
+      }
+
+      openDialog(
+        'Weihnachts-Eiswerkstatt entdeckt!',
+        data?.message || 'Du hast die geheime Eiswerkstatt in Lappland gefunden.'
+      );
     } catch (error) {
       openDialog('Werkstatt eingeschneit', error.message || 'Die Werkstatt konnte gerade nicht betreten werden.');
     }
-  }, [isLoggedIn, openDialog, setShowLoginModal]);
+  }, [isLoggedIn, openDialog, setShowLoginModal, state.data]);
+
+  const handleStationClick = useCallback(async () => {
+    if (!isLoggedIn || !activeSecretStation?.id) {
+      setShowLoginModal(true);
+      return;
+    }
+
+    try {
+      const data = await submitChristmasStoryAction({
+        action: 'discover_station',
+        station_id: activeSecretStation.id,
+      });
+
+      if (data?.progress) {
+        setState({ loading: false, error: null, data });
+        dispatchProgressEvent({ data });
+      }
+
+      dispatchOpenRiddleEvent({
+        source: 'station_found',
+        data,
+        initialMessage: data?.message || 'Geheime Station entdeckt!',
+      });
+    } catch (error) {
+      openDialog('Eis-Spur nicht aktiv', error.message || 'Diese Karten-Station konnte gerade nicht eingesammelt werden.');
+    }
+  }, [activeSecretStation?.id, isLoggedIn, openDialog, setShowLoginModal]);
 
   if (!enabled || !visible) {
     return null;
   }
 
-  const workshopVisible = currentZoom >= workshopMinZoom;
-  const workshopPosition = [Number(workshop.lat), Number(workshop.lng)];
-
-  const closeQuizModal = () => setQuizModal(EMPTY_QUIZ_MODAL);
+  const workshopHasCoordinates = Boolean(
+    workshop?.unlocked
+    && Number.isFinite(Number(workshop.lat))
+    && Number.isFinite(Number(workshop.lng))
+  );
+  const workshopVisible = workshopHasCoordinates && currentZoom >= workshopMinZoom;
+  const stationHasCoordinates = Boolean(
+    activeSecretStation
+    && Number.isFinite(Number(activeSecretStation.lat))
+    && Number.isFinite(Number(activeSecretStation.lng))
+  );
+  const stationVisible = stationHasCoordinates && currentZoom >= Number(activeSecretStation.min_zoom ?? 5);
+  const stationIcon = useMemo(
+    () => (activeSecretStation ? createSecretStationIcon(activeSecretStation.badge) : null),
+    [activeSecretStation]
+  );
 
   return (
     <>
@@ -406,108 +452,42 @@ const ChristmasMapEncounter = ({
           eventHandlers={{ click: handleElfTrigger }}
         />
       )}
-      {workshopVisible && (
-        <Marker position={workshopPosition} icon={workshopIcon} eventHandlers={{ click: handleWorkshopClick }}>
+
+      {stationVisible && stationIcon && (
+        <Marker
+          position={[Number(activeSecretStation.lat), Number(activeSecretStation.lng)]}
+          icon={stationIcon}
+          zIndexOffset={1900}
+          eventHandlers={{ click: handleStationClick }}
+        >
           <Popup>
-            <div style={{ textAlign: 'center', minWidth: 220 }}>
-              <h3 style={{ margin: '0 0 6px' }}>Weihnachts-Eiswerkstatt 2026</h3>
-              <p style={{ margin: 0, lineHeight: 1.45 }}>
-                Zwischen Rentieren, Polarlichtern und verschneiten Tannen am Polarkreis klappert die geheime Eis-Werkstatt in Lappland. Klick sie an, um den Secret Award zu sichern!
+            <div style={{ textAlign: 'center', minWidth: 200 }}>
+              <h4 style={{ margin: '0 0 6px' }}>{activeSecretStation.name}</h4>
+              <p style={{ margin: 0, lineHeight: 1.4 }}>
+                Geheime Karten-Station freigeschaltet! Klick sie direkt an, um die Zutat einzusammeln.
               </p>
             </div>
           </Popup>
         </Marker>
       )}
 
-      {quizModal.open && quizModal.quiz && typeof document !== 'undefined' && createPortal(
-        <QuizBackdrop onClick={closeQuizModal}>
-          <QuizCard role="dialog" aria-modal="true" aria-labelledby="christmas-elf-quiz-title" onClick={(e) => e.stopPropagation()}>
-            <QuizHeader>
-              <QuizTitleWrap>
-                <ElfBadgeImg src={elfIconUrl} alt="" />
-                <div>
-                  <CategoryPill>{quizModal.quiz.category}</CategoryPill>
-                  <QuizTitle id="christmas-elf-quiz-title">Wichtel-Quiz</QuizTitle>
-                </div>
-              </QuizTitleWrap>
-              <CloseButton type="button" onClick={closeQuizModal} aria-label="Quiz schließen">&times;</CloseButton>
-            </QuizHeader>
-
-            {!quizModal.result && (
-              <QuizIntro>
-                Beantworte die Frage richtig, und der Wichtel verrät dir einen Hinweis zur geheimen Eis-Werkstatt!
-              </QuizIntro>
-            )}
-
-            <QuizQuestion>{quizModal.quiz.question}</QuizQuestion>
-
-            <OptionsList>
-              {(quizModal.quiz.options || []).map((optionText, index) => {
-                const result = quizModal.result;
-                const isSelected = quizModal.selectedIndex === index;
-                const isCorrectOption = result ? Number(result.correct_index) === index : false;
-                const isWrongSelected = Boolean(result && isSelected && !result.is_correct);
-
-                return (
-                  <OptionButton
-                    key={`${quizModal.quiz.id}-${index}`}
-                    type="button"
-                    disabled={quizModal.submitting || Boolean(result)}
-                    $correct={isCorrectOption}
-                    $wrong={isWrongSelected}
-                    $selected={isSelected}
-                    onClick={() => handleAnswerSelect(index)}
-                  >
-                    <OptionLetter $correct={isCorrectOption} $wrong={isWrongSelected}>
-                      {OPTION_LETTERS[index] || index + 1}
-                    </OptionLetter>
-                    <span>{optionText}</span>
-                  </OptionButton>
-                );
-              })}
-            </OptionsList>
-
-            {quizModal.submitting && (
-              <StatusNote>Der Wichtel prüft deine Antwort...</StatusNote>
-            )}
-
-            {quizModal.error && (
-              <ErrorBanner>{quizModal.error}</ErrorBanner>
-            )}
-
-            {quizModal.result && (
-              <ResultSection>
-                <ResultBanner $correct={quizModal.result.is_correct}>
-                  <strong>
-                    {quizModal.result.is_correct
-                      ? 'Richtig beantwortet! Der Wichtel rückt einen Hinweis heraus:'
-                      : `Knapp daneben! Richtige Antwort: „${quizModal.result.correct_option}“`}
-                  </strong>
-                  {quizModal.result.is_correct && quizModal.result.reward_hint?.text && (
-                    <RewardHintText>{quizModal.result.reward_hint.text}</RewardHintText>
-                  )}
-                  {!quizModal.result.is_correct && (
-                    <MissNote>Diesmal gab es keinen Werkstatthinweis – such den Wichtel für die nächste Frage!</MissNote>
-                  )}
-                  {quizModal.result.direction_text && (
-                    <DirectionNote>{quizModal.result.direction_text}</DirectionNote>
-                  )}
-                </ResultBanner>
-
-                {quizModal.result.fun_fact && (
-                  <FunFactBox>
-                    <strong>Wusstest du schon?</strong> {quizModal.result.fun_fact}
-                  </FunFactBox>
-                )}
-
-                <ContinueButton type="button" onClick={closeQuizModal}>
-                  Weiter suchen
-                </ContinueButton>
-              </ResultSection>
-            )}
-          </QuizCard>
-        </QuizBackdrop>,
-        document.body
+      {workshopVisible && (
+        <Marker
+          position={[Number(workshop.lat), Number(workshop.lng)]}
+          icon={workshopIcon}
+          eventHandlers={{ click: handleWorkshopClick }}
+        >
+          <Popup>
+            <div style={{ textAlign: 'center', minWidth: 220 }}>
+              <h3 style={{ margin: '0 0 6px' }}>Weihnachts-Eiswerkstatt 2026</h3>
+              <p style={{ margin: 0, lineHeight: 1.45 }}>
+                {state.data?.progress?.completed
+                  ? 'Die Eis-Werkstatt am Polarkreis! Klick sie an, um den Status der Weihnachts-Eismaschine zu öffnen.'
+                  : 'Zwischen Rentieren, Polarlichtern und verschneiten Tannen am Polarkreis klappert die geheime Eis-Werkstatt in Lappland.'}
+              </p>
+            </div>
+          </Popup>
+        </Marker>
       )}
 
       <SystemModal
@@ -521,225 +501,3 @@ const ChristmasMapEncounter = ({
 };
 
 export default ChristmasMapEncounter;
-
-const QuizBackdrop = styled.div`
-  position: fixed;
-  inset: 0;
-  background: rgba(15, 23, 42, 0.62);
-  backdrop-filter: blur(2px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  z-index: 10000;
-`;
-
-const QuizCard = styled.div`
-  width: min(500px, 100%);
-  max-height: calc(100vh - 32px);
-  overflow-y: auto;
-  background: linear-gradient(180deg, #fffdf9 0%, #fff7eb 100%);
-  border: 2px solid #e6cfa9;
-  border-radius: 18px;
-  padding: 1.15rem;
-  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.35);
-  color: #1f2937;
-`;
-
-const QuizHeader = styled.div`
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.75rem;
-`;
-
-const QuizTitleWrap = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-`;
-
-const ElfBadgeImg = styled.img`
-  width: 52px;
-  height: 52px;
-  object-fit: contain;
-  border-radius: 12px;
-  background: #1b4332;
-  padding: 4px;
-  flex-shrink: 0;
-`;
-
-const CategoryPill = styled.span`
-  display: inline-block;
-  padding: 0.16rem 0.55rem;
-  border-radius: 999px;
-  background: #fef2f2;
-  color: #991b1b;
-  font-size: 0.74rem;
-  font-weight: 800;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-`;
-
-const QuizTitle = styled.h3`
-  margin: 0.25rem 0 0;
-  font-size: 1.15rem;
-  color: #143326;
-`;
-
-const CloseButton = styled.button`
-  border: none;
-  background: transparent;
-  color: #6b7280;
-  font-size: 1.55rem;
-  line-height: 1;
-  cursor: pointer;
-  padding: 0.1rem 0.3rem;
-`;
-
-const QuizIntro = styled.p`
-  margin: 0.75rem 0 0;
-  font-size: 0.88rem;
-  color: #57534e;
-  line-height: 1.42;
-`;
-
-const QuizQuestion = styled.p`
-  margin: 0.85rem 0 0;
-  font-size: 1.02rem;
-  font-weight: 700;
-  line-height: 1.45;
-  color: #111827;
-`;
-
-const OptionsList = styled.div`
-  margin-top: 0.85rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-`;
-
-const OptionButton = styled.button`
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  width: 100%;
-  text-align: left;
-  padding: 0.65rem 0.8rem;
-  border-radius: 12px;
-  border: 2px solid ${({ $correct, $wrong, $selected }) => (
-    $correct ? '#16a34a' : $wrong ? '#dc2626' : $selected ? '#991b1b' : '#e5d5bc'
-  )};
-  background: ${({ $correct, $wrong }) => (
-    $correct ? '#dcfce7' : $wrong ? '#fee2e2' : '#ffffff'
-  )};
-  color: #1f2937;
-  font-size: 0.92rem;
-  font-weight: 600;
-  line-height: 1.35;
-  cursor: pointer;
-  transition: transform 0.1s ease, border-color 0.15s ease;
-
-  &:hover:not(:disabled) {
-    border-color: #991b1b;
-    background: #fffbeb;
-  }
-
-  &:disabled {
-    cursor: default;
-  }
-`;
-
-const OptionLetter = styled.span`
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  font-size: 0.8rem;
-  font-weight: 800;
-  background: ${({ $correct, $wrong }) => (
-    $correct ? '#16a34a' : $wrong ? '#dc2626' : '#f3e8d2'
-  )};
-  color: ${({ $correct, $wrong }) => (
-    $correct || $wrong ? '#ffffff' : '#6b4212'
-  )};
-`;
-
-const StatusNote = styled.p`
-  margin: 0.75rem 0 0;
-  font-size: 0.88rem;
-  color: #4b5563;
-`;
-
-const ErrorBanner = styled.div`
-  margin-top: 0.75rem;
-  padding: 0.6rem 0.75rem;
-  border-radius: 10px;
-  background: #fee2e2;
-  color: #991b1b;
-  font-size: 0.88rem;
-  font-weight: 700;
-`;
-
-const ResultSection = styled.div`
-  margin-top: 0.9rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-`;
-
-const ResultBanner = styled.div`
-  border-radius: 12px;
-  padding: 0.8rem;
-  background: ${({ $correct }) => ($correct ? '#ecfdf5' : '#fff1f2')};
-  border: 1px solid ${({ $correct }) => ($correct ? '#86efac' : '#fecdd3')};
-  color: ${({ $correct }) => ($correct ? '#064e3b' : '#881337')};
-  font-size: 0.9rem;
-  line-height: 1.45;
-`;
-
-const RewardHintText = styled.p`
-  margin: 0.45rem 0 0;
-  padding: 0.55rem 0.7rem;
-  border-radius: 9px;
-  background: #ffffff;
-  border: 1px solid #bbf7d0;
-  color: #14532d;
-  font-weight: 700;
-`;
-
-const MissNote = styled.p`
-  margin: 0.35rem 0 0;
-  font-size: 0.86rem;
-`;
-
-const DirectionNote = styled.p`
-  margin: 0.4rem 0 0;
-  font-size: 0.84rem;
-  opacity: 0.92;
-`;
-
-const FunFactBox = styled.div`
-  border-radius: 12px;
-  padding: 0.75rem;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #1e3a8a;
-  font-size: 0.86rem;
-  line-height: 1.45;
-`;
-
-const ContinueButton = styled.button`
-  align-self: flex-end;
-  border: none;
-  border-radius: 999px;
-  padding: 0.62rem 1.2rem;
-  background: #1b4332;
-  color: #ffffff;
-  font-weight: 800;
-  font-size: 0.9rem;
-  cursor: pointer;
-`;

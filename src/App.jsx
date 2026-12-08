@@ -17,6 +17,7 @@ import GuestMotivation from './components/GuestMotivation';
 import MatomoTracker from './components/MatomoTracker';
 import { OnboardingProvider } from './features/onboarding/OnboardingContext';
 import OnboardingDock from './features/onboarding/OnboardingDock';
+import ScreenEdgeChristmasElf from './features/seasonal/ScreenEdgeChristmasElf';
 import ActiveSelfRideCta from './pages/Event/ActiveSelfRideCta';
 
 
@@ -59,6 +60,7 @@ const App = () => {
       <UserProvider>
         <OnboardingProvider>
           <OnboardingDock />
+          <ScreenEdgeChristmasElf />
           <ScrollToTopOnRouteChange />
           <MatomoTracker />
           <PushBootstrap />

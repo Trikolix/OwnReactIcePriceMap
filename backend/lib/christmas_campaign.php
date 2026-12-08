@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/seasonal_campaigns.php';
 require_once __DIR__ . '/christmas_quiz.php';
+require_once __DIR__ . '/christmas_story.php';
 
 function ensureChristmasCampaignTables(PDO $pdo): void
 {
@@ -25,6 +26,9 @@ function ensureChristmasCampaignTables(PDO $pdo): void
             last_hint_claimed_on DATE DEFAULT NULL,
             last_hint_json LONGTEXT DEFAULT NULL,
             completed_at DATETIME DEFAULT NULL,
+            story_stage INT NOT NULL DEFAULT 0,
+            story_state_json LONGTEXT DEFAULT NULL,
+            finale_completed_at DATETIME DEFAULT NULL,
             created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             CONSTRAINT fk_christmas_elf_progress_user FOREIGN KEY (user_id) REFERENCES nutzer(id) ON DELETE CASCADE
@@ -41,6 +45,9 @@ function ensureChristmasCampaignTables(PDO $pdo): void
     ensureTableColumn($pdo, 'christmas_elf_progress', 'last_hint_claimed_on', 'DATE DEFAULT NULL');
     ensureTableColumn($pdo, 'christmas_elf_progress', 'last_hint_json', 'LONGTEXT DEFAULT NULL');
     ensureTableColumn($pdo, 'christmas_elf_progress', 'completed_at', 'DATETIME DEFAULT NULL');
+    ensureTableColumn($pdo, 'christmas_elf_progress', 'story_stage', 'INT NOT NULL DEFAULT 0');
+    ensureTableColumn($pdo, 'christmas_elf_progress', 'story_state_json', 'LONGTEXT DEFAULT NULL');
+    ensureTableColumn($pdo, 'christmas_elf_progress', 'finale_completed_at', 'DATETIME DEFAULT NULL');
 }
 
 function getChristmasProgressRow(PDO $pdo, int $userId): ?array
@@ -75,6 +82,9 @@ function createChristmasProgressRow(PDO $pdo, int $userId): array
         'last_hint_claimed_on' => null,
         'last_hint_json' => null,
         'completed_at' => null,
+        'story_stage' => 0,
+        'story_state_json' => null,
+        'finale_completed_at' => null,
     ];
 }
 
@@ -557,6 +567,114 @@ function saveChristmasLastHint(PDO $pdo, int $userId, array $hint): void
     ]);
 }
 
+function persistChristmasStoryState(
+    PDO $pdo,
+    int $userId,
+    int $storyStage,
+    array $storyState,
+    bool $markFinaleCompleted = false
+): void {
+    $sql = "UPDATE christmas_elf_progress
+            SET story_stage = :story_stage,
+                story_state_json = :story_state_json";
+    if ($markFinaleCompleted) {
+        $sql .= ", finale_completed_at = COALESCE(finale_completed_at, NOW())";
+    }
+    $sql .= " WHERE user_id = :user_id";
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([
+        'story_stage' => $storyStage,
+        'story_state_json' => encodeJsonValue($storyState),
+        'user_id' => $userId,
+    ]);
+}
+
+function recordChristmasQuizSuccessForStory(
+    PDO $pdo,
+    array $row,
+    array $photoStatus,
+    array $config,
+    ?DateTimeImmutable $now = null
+): array {
+    $storyState = decodeChristmasStoryState($row['story_state_json'] ?? null);
+    $storyStage = (int)($row['story_stage'] ?? 0);
+    $stageChanged = false;
+    $note = null;
+
+    if ($storyStage === 0) {
+        $stage1 = getChristmasStoryStageByNumber(1);
+        if ($stage1 && isChristmasStageDateReached($stage1, $now)) {
+            $required = (int)($stage1['required_quiz_correct'] ?? 2);
+            if ((int)$storyState['stage1_quiz_correct'] < $required) {
+                $storyState['stage1_quiz_correct'] = (int)$storyState['stage1_quiz_correct'] + 1;
+                $stageChanged = true;
+                if ($storyState['stage1_quiz_correct'] >= $required) {
+                    $note = 'Geheimspur 1 freigeschaltet! Schau im Rätsel-Menü nach dem Hinweis zur ersten Karten-Station.';
+                } else {
+                    $note = sprintf(
+                        'Etappe 1 Fortschritt: %d/%d Wichtel-Quizfragen richtig gelöst.',
+                        $storyState['stage1_quiz_correct'],
+                        $required
+                    );
+                }
+            }
+        }
+    } elseif ($storyStage === 2) {
+        $stage3 = getChristmasStoryStageByNumber(3);
+        if ($stage3 && isChristmasStageDateReached($stage3, $now)) {
+            $requiredQuiz = (int)($stage3['fallback_quiz_correct'] ?? 2);
+            if ((int)$storyState['stage3_quiz_correct'] < $requiredQuiz) {
+                $storyState['stage3_quiz_correct'] = (int)$storyState['stage3_quiz_correct'] + 1;
+                $stageChanged = true;
+                if ($storyState['stage3_quiz_correct'] >= $requiredQuiz) {
+                    $note = 'Geheimspur 2 freigeschaltet! Die zweite Karten-Station wartet im hohen Nordatlantik.';
+                } else {
+                    $note = sprintf(
+                        'Etappe 3 Alternativweg: %d/%d Wichtel-Quizfragen gelöst.',
+                        $storyState['stage3_quiz_correct'],
+                        $requiredQuiz
+                    );
+                }
+            }
+        }
+    }
+
+    if ($stageChanged && !empty($row['user_id'])) {
+        persistChristmasStoryState($pdo, (int)$row['user_id'], $storyStage, $storyState, false);
+    }
+
+    return [
+        'changed' => $stageChanged,
+        'story_state' => $storyState,
+        'note' => $note,
+    ];
+}
+
+function shouldRelocateChristmasElf(
+    ?array $currentTarget,
+    ?array $center,
+    bool $relocateIfFar = true,
+    bool $forceRelocate = false,
+    float $maxDistanceKm = 60.0
+): bool {
+    if ($forceRelocate || !$currentTarget) {
+        return true;
+    }
+    if (!$relocateIfFar || !$center || !isset($center['lat'], $center['lng'])) {
+        return false;
+    }
+
+    $distanceKm = approximateDistanceKm(
+        (float)$center['lat'],
+        (float)$center['lng'],
+        (float)$currentTarget['lat'],
+        (float)$currentTarget['lng']
+    );
+
+    return $distanceKm > $maxDistanceKm;
+}
+
 function normalizeChristmasProgressRow(
     PDO $pdo,
     int $userId,
@@ -585,7 +703,10 @@ function normalizeChristmasProgressRow(
                  asked_quiz_ids_json = NULL,
                  last_hint_claimed_on = NULL,
                  last_hint_json = NULL,
-                 completed_at = NULL
+                 completed_at = NULL,
+                 story_stage = 0,
+                 story_state_json = NULL,
+                 finale_completed_at = NULL
              WHERE user_id = :user_id"
         );
         $stmt->execute(['user_id' => $userId]);
@@ -593,22 +714,46 @@ function normalizeChristmasProgressRow(
     }
 
     $completed = !empty($row['completed_at']);
-    $effectiveContext = $context ?? ['center' => null, 'visible_shops' => [], 'nearby_shops' => []];
+    $finaleCompleted = !empty($row['finale_completed_at']) || ((int)($row['story_stage'] ?? 0) >= 6);
+    $effectiveContext = $context ?? [
+        'center' => null,
+        'visible_shops' => [],
+        'nearby_shops' => [],
+        'relocate_if_far' => true,
+        'force_relocate' => false,
+    ];
     $history = sanitizeShopPool(decodeJsonArray($row['path_json'] ?? null), 40);
-    $currentTarget = !$completed ? decodeLocation($row['current_location_json'] ?? null) : null;
+    $currentTarget = !$finaleCompleted ? decodeLocation($row['current_location_json'] ?? null) : null;
 
     $hasSpawnContext = !empty($effectiveContext['center'])
         || !empty($effectiveContext['visible_shops'])
         || !empty($effectiveContext['nearby_shops']);
 
-    if (!$completed && !$currentTarget && $hasSpawnContext) {
-        $fallbackShops = loadFallbackCandidatePool($pdo, $effectiveContext['center'] ?? null, 40);
-        $spawnLocation = chooseInitialBunnyLocation(
-            $effectiveContext['visible_shops'] ?? [],
-            $effectiveContext['nearby_shops'] ?? [],
-            $fallbackShops,
-            $config
+    $needsRelocation = !$finaleCompleted
+        && $hasSpawnContext
+        && shouldRelocateChristmasElf(
+            $currentTarget,
+            $effectiveContext['center'] ?? null,
+            array_key_exists('relocate_if_far', $effectiveContext) ? (bool)$effectiveContext['relocate_if_far'] : true,
+            !empty($effectiveContext['force_relocate']),
+            60.0
         );
+
+    if ($needsRelocation) {
+        $fallbackShops = loadFallbackCandidatePool($pdo, $effectiveContext['center'] ?? null, 40);
+        $visibleShops = $effectiveContext['visible_shops'] ?? [];
+        $nearbyShops = $effectiveContext['nearby_shops'] ?? [];
+
+        if (!empty($effectiveContext['force_relocate']) && $visibleShops) {
+            $spawnLocation = randomPoolEntry($visibleShops);
+        } else {
+            $spawnLocation = chooseInitialBunnyLocation(
+                $visibleShops,
+                $nearbyShops,
+                $fallbackShops,
+                $config
+            );
+        }
 
         if ($spawnLocation) {
             $history = appendEasterHistory($history, $spawnLocation);
@@ -625,8 +770,8 @@ function normalizeChristmasProgressRow(
     $photoVoteHintCount = (int)($row['photo_vote_hint_claims'] ?? 0);
     $quizCorrectCount = (int)($row['quiz_correct_count'] ?? 0);
     $askedQuizIds = array_values(array_filter(array_map('strval', decodeJsonArray($row['asked_quiz_ids_json'] ?? null))));
-    $currentQuiz = !$completed
-        ? sanitizeQuizForClient(selectNextChristmasQuizQuestion($userId, $askedQuizIds, $hopCount))
+    $currentQuiz = !$finaleCompleted
+        ? sanitizeQuizForClient(selectNextChristmasQuizQuestion($userId, $askedQuizIds, $hopCount + $quizCorrectCount))
         : null;
     $totalHints = getChristmasCollectedHintCountFromRow($row);
     $storedHint = decodeStoredChristmasHint($row['last_hint_json'] ?? null);
@@ -647,11 +792,30 @@ function normalizeChristmasProgressRow(
         'has_winter_checkin' => $winterActivity['has_winter_checkin'],
     ]);
 
+    $story = buildChristmasStoryPayload($row, $photoStatus, $config);
+    $workshopUnlocked = isChristmasWorkshopUnlocked($row, (int)$story['completed_stage'], $totalHints, $config);
+    $workshopPayload = $workshopUnlocked
+        ? array_merge($config['workshop_location'], [
+            'unlocked' => true,
+            'found' => $completed,
+            'requires_story_stage' => (int)($config['workshop_unlock_requirements']['story_stage'] ?? 1),
+            'requires_hints' => (int)($config['workshop_unlock_requirements']['total_hints'] ?? 3),
+        ])
+        : [
+            'unlocked' => false,
+            'found' => false,
+            'requires_story_stage' => (int)($config['workshop_unlock_requirements']['story_stage'] ?? 1),
+            'requires_hints' => (int)($config['workshop_unlock_requirements']['total_hints'] ?? 3),
+            'current_story_stage' => (int)$story['completed_stage'],
+            'current_hints' => $totalHints,
+        ];
+
     return [
         'row' => $row,
         'path' => $history,
         'progress' => [
             'completed' => $completed,
+            'finale_completed' => $finaleCompleted,
             'hop_count' => $hopCount,
             'workshop_hint_claims' => $workshopHintCount,
             'daily_hint_claims' => $dailyHintCount,
@@ -665,10 +829,12 @@ function normalizeChristmasProgressRow(
             'photo_challenge' => $photoStatus,
             'winter_activity' => $winterActivity,
             'advent_lights' => $adventLights,
-            'workshop' => array_merge($config['workshop_location'], ['found' => $completed]),
+            'story' => $story,
+            'active_secret_station' => $story['active_secret_station'],
+            'workshop' => $workshopPayload,
         ],
         'rules' => [
-            'elf_min_zoom' => (int)($config['elf_min_zoom'] ?? 11),
+            'elf_min_zoom' => (int)($config['elf_min_zoom'] ?? 9),
             'workshop_min_zoom' => (int)($config['workshop_min_zoom'] ?? 6),
         ],
     ];
@@ -687,18 +853,33 @@ function reconcileChristmasWorkshopAward(PDO $pdo, int $userId): array
         }
 
         $stmt = $pdo->prepare("
-            SELECT completed_at
+            SELECT completed_at, finale_completed_at
             FROM christmas_elf_progress
             WHERE user_id = :user_id
-              AND completed_at IS NOT NULL
+              AND (completed_at IS NOT NULL OR finale_completed_at IS NOT NULL)
             LIMIT 1
         ");
         $stmt->execute(['user_id' => $userId]);
-        if (!$stmt->fetchColumn()) {
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
             return [];
         }
 
-        return grantSeasonalActionAward($pdo, 'christmas_2026', 'hideout_found', $userId);
+        $achievements = [];
+        if (!empty($row['completed_at'])) {
+            $achievements = array_merge(
+                $achievements,
+                grantSeasonalActionAward($pdo, 'christmas_2026', 'hideout_found', $userId)
+            );
+        }
+        if (!empty($row['finale_completed_at'])) {
+            $achievements = array_merge(
+                $achievements,
+                grantSeasonalActionAward($pdo, 'christmas_2026', 'finale_completed', $userId)
+            );
+        }
+
+        return $achievements;
     } catch (Throwable $e) {
         return [];
     }

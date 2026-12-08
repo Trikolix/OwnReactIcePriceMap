@@ -21,6 +21,8 @@ function expectChristmasTrue(bool $condition, string $message): void
 $config = getSeasonalCampaignConfig('christmas_2026');
 expectChristmasTrue(is_array($config), 'christmas_2026 config exists');
 expectChristmasResult((int)$config['award_level'], 4, 'christmas_2026 uses SecretClickAward level 4');
+expectChristmasResult((int)$config['finale_award_level'], 5, 'christmas_2026 uses SecretClickAward level 5 for finale');
+expectChristmasResult((int)$config['elf_min_zoom'], 9, 'christmas_2026 lowers elf_min_zoom to 9');
 expectChristmasTrue(
     $config['workshop_location']['lat'] > 66.0 && $config['workshop_location']['lng'] > 25.0,
     'christmas_2026 workshop is located in Lapland'
@@ -129,10 +131,15 @@ expectChristmasResult(
     true,
     'Eligible user past 120h cooldown with open votes receives push'
 );
+expectChristmasResult(resolveChristmasCampaignMilestone('2026-12-09'), 'story_launch', 'Dec 9 triggers story_launch milestone');
+expectChristmasResult(resolveChristmasCampaignMilestone('2026-12-17'), 'mid_advent', 'Dec 17 triggers mid_advent milestone');
+expectChristmasResult(resolveChristmasCampaignMilestone('2026-12-22'), 'story_finale', 'Dec 22 triggers story_finale milestone');
+expectChristmasResult(resolveChristmasCampaignMilestone('2026-12-24'), 'present', 'Dec 24 triggers present milestone');
+expectChristmasResult(resolveChristmasCampaignMilestone('2026-12-14'), null, 'Dec 14 has no Christmas campaign push milestone');
 
 // 6. Christmas elf quiz checks
 $quizPool = getChristmasQuizQuestionPool();
-expectChristmasTrue(count($quizPool) >= 25, 'Quiz pool has at least 25 questions');
+expectChristmasTrue(count($quizPool) >= 40, 'Quiz pool has at least 40 questions');
 foreach ($quizPool as $qId => $q) {
     expectChristmasResult(count($q['options'] ?? []), 4, "Quiz {$qId} has 4 options");
     $ci = $q['correct_index'] ?? -1;
@@ -159,5 +166,116 @@ $wrongEval = evaluateChristmasQuizAnswer($firstQuiz['id'], $wrongIdx, 42, [], 0)
 expectChristmasResult($rightEval['is_correct'], true, 'Correct answer evaluates as true');
 expectChristmasResult($wrongEval['is_correct'], false, 'Wrong answer evaluates as false');
 expectChristmasResult($wrongEval['correct_option'], $firstQuiz['options'][$correctIdx], 'Evaluation exposes correct option text');
+
+// 7. Auto-relocation checks for far away / Chemnitz race-condition fix
+$chemnitzTarget = ['shop_id' => 1, 'name' => 'Chemnitz', 'lat' => 50.8337, 'lng' => 12.9192];
+$berlinCenter = ['lat' => 52.52, 'lng' => 13.405];
+$nearbyChemnitzCenter = ['lat' => 50.85, 'lng' => 12.95];
+expectChristmasResult(
+    shouldRelocateChristmasElf($chemnitzTarget, $berlinCenter, true, false, 60.0),
+    true,
+    'Elf relocates when > 60 km away from current map center'
+);
+expectChristmasResult(
+    shouldRelocateChristmasElf($chemnitzTarget, $nearbyChemnitzCenter, true, false, 60.0),
+    false,
+    'Elf stays put when within 60 km of map center'
+);
+expectChristmasResult(
+    shouldRelocateChristmasElf($chemnitzTarget, $nearbyChemnitzCenter, false, true, 60.0),
+    true,
+    'Elf relocates when force_relocate is true'
+);
+expectChristmasResult(
+    shouldRelocateChristmasElf(null, $nearbyChemnitzCenter, false, false, 60.0),
+    true,
+    'Elf spawns when current_target is null'
+);
+
+// 8. Workshop gating checks
+expectChristmasResult(
+    isChristmasWorkshopUnlocked(['completed_at' => null], 0, 5, $config),
+    false,
+    'Workshop remains locked before Stage 1 is finished'
+);
+expectChristmasResult(
+    isChristmasWorkshopUnlocked(['completed_at' => null], 1, 2, $config),
+    false,
+    'Workshop remains locked with Stage 1 done but under 3 hints'
+);
+expectChristmasResult(
+    isChristmasWorkshopUnlocked(['completed_at' => null], 1, 3, $config),
+    true,
+    'Workshop unlocks once Stage 1 is completed and at least 3 hints collected'
+);
+expectChristmasResult(
+    isChristmasWorkshopUnlocked(['completed_at' => '2026-12-06 10:00:00'], 0, 0, $config),
+    true,
+    'Workshop stays unlocked for players who discovered it before the update'
+);
+
+// 9. Multi-day 6-stage puzzle anti-spoiler, date-gating, and catch-up checks
+$dec08 = new DateTimeImmutable('2026-12-08 18:00:00', $berlin);
+$initialStory = buildChristmasStoryPayload([
+    'story_stage' => 0,
+    'story_state_json' => json_encode(['stage1_quiz_correct' => 1]),
+    'completed_at' => null,
+    'finale_completed_at' => null,
+], ['campaign_votes_cast' => 0, 'all_open_completed' => false], $config, $dec08);
+expectChristmasResult($initialStory['active_secret_station'], null, 'Secret station 1 stays hidden until 2 quizzes solved');
+expectChristmasResult($initialStory['active_stage']['stage_number'], 1, 'Stage 1 is active on Dec 8');
+
+$stage1StationReady = buildChristmasStoryPayload([
+    'story_stage' => 0,
+    'story_state_json' => json_encode(['stage1_quiz_correct' => 2]),
+    'completed_at' => null,
+    'finale_completed_at' => null,
+], ['campaign_votes_cast' => 0, 'all_open_completed' => false], $config, $dec08);
+expectChristmasResult($stage1StationReady['active_secret_station']['id'], 'station_1_jukkasjarvi', 'Secret station 1 unlocks after 2 quizzes');
+
+$dec17 = new DateTimeImmutable('2026-12-17 12:00:00', $berlin);
+$latecomerStory = buildChristmasStoryPayload([
+    'story_stage' => 1,
+    'story_state_json' => null,
+    'completed_at' => null,
+    'finale_completed_at' => null,
+], ['campaign_votes_cast' => 0, 'all_open_completed' => false], $config, $dec17);
+expectChristmasResult($latecomerStory['active_stage']['stage_number'], 2, 'Latecomer immediately plays Stage 2 on Dec 17 without waiting');
+expectChristmasResult($latecomerStory['stages_summary'][3]['date_unlocked'], true, 'Stage 4 (Dec 16) is already date-unlocked on Dec 17 for catch-up');
+expectChristmasResult($latecomerStory['stages_summary'][4]['date_unlocked'], false, 'Stage 5 (Dec 19) remains date-locked on Dec 17');
+
+$dec13 = new DateTimeImmutable('2026-12-13 12:00:00', $berlin);
+$stage3Locked = buildChristmasStoryPayload([
+    'story_stage' => 2,
+    'story_state_json' => json_encode(['stage3_quiz_correct' => 1]),
+    'completed_at' => null,
+    'finale_completed_at' => null,
+], ['campaign_votes_cast' => 2, 'all_open_completed' => false], $config, $dec13);
+expectChristmasResult($stage3Locked['active_secret_station'], null, 'Secret station 2 stays hidden until 3 votes or 2 fallback quizzes');
+
+$stage3Unlocked = buildChristmasStoryPayload([
+    'story_stage' => 2,
+    'story_state_json' => json_encode(['stage3_quiz_correct' => 0]),
+    'completed_at' => null,
+    'finale_completed_at' => null,
+], ['campaign_votes_cast' => 3, 'all_open_completed' => false], $config, $dec13);
+expectChristmasResult($stage3Unlocked['active_secret_station']['id'], 'station_2_reykjavik', 'Secret station 2 unlocks with 3 photo votes');
+
+// 10. Puzzle answer evaluators
+expectChristmasResult(evaluateChristmasStage2Codeword(' Stern-Anis '), true, 'Stage 2 accepts Sternanis');
+expectChristmasResult(evaluateChristmasStage2Codeword('Zimt'), false, 'Stage 2 rejects wrong codeword');
+expectChristmasResult(evaluateChristmasStage4Logic(2), true, 'Stage 4 accepts Nisse');
+expectChristmasResult(evaluateChristmasStage4Logic(0), false, 'Stage 4 rejects wrong elf');
+expectChristmasResult(evaluateChristmasStage5Choice(1), true, 'Stage 5 accepts Spitzbergen');
+expectChristmasResult(
+    evaluateChristmasStage6RecipeOrder(['glacier_milk', 'polar_vanilla', 'star_cinnamon', 'aurora_caramel', 'snow_mint']),
+    true,
+    'Stage 6 accepts exact rhyme order'
+);
+expectChristmasResult(
+    evaluateChristmasStage6RecipeOrder(['polar_vanilla', 'glacier_milk', 'star_cinnamon', 'aurora_caramel', 'snow_mint']),
+    false,
+    'Stage 6 rejects wrong ingredient order'
+);
 
 echo "Christmas campaign PHP tests passed\n";

@@ -2,13 +2,14 @@
 /**
  * cron_notify_christmas_campaign.php
  *
- * Sends at most 3 gentle push/in-app impulses for the Christmas 2026 campaign:
- *   - kickoff    (2026-12-05 .. 2026-12-10, 15:00-19:30)
- *   - mid_advent (2026-12-18 .. 2026-12-20, 15:00-19:30)
- *   - present    (2026-12-24, 10:00-18:30)
+ * Sends gentle push/in-app impulses for the Christmas 2026 campaign:
+ *   - story_launch (2026-12-09 .. 2026-12-11, 15:00-19:30)
+ *   - mid_advent   (2026-12-16 .. 2026-12-20, 15:00-19:30)
+ *   - story_finale (2026-12-22 .. 2026-12-23, 15:00-19:30)
+ *   - present      (2026-12-24, 10:00-18:30)
  *
  * CLI flags:
- *   --milestone=auto|kickoff|mid_advent|present
+ *   --milestone=auto|story_launch|mid_advent|story_finale|present|kickoff
  *   --dry-run
  *   --force-window
  */
@@ -36,19 +37,15 @@ $today = $now->format('Y-m-d');
 
 $milestone = $requestedMilestone;
 if ($milestone === 'auto') {
-    if ($today >= '2026-12-05' && $today <= '2026-12-10') {
-        $milestone = 'kickoff';
-    } elseif ($today >= '2026-12-18' && $today <= '2026-12-20') {
-        $milestone = 'mid_advent';
-    } elseif ($today === '2026-12-24') {
-        $milestone = 'present';
-    } else {
+    $resolved = resolveChristmasCampaignMilestone($today);
+    if ($resolved === null) {
         echo "Heute ({$today}) ist kein Weihnachts-Push-Meilenstein aktiv.\n";
         exit(0);
     }
+    $milestone = $resolved;
 }
 
-$validMilestones = ['kickoff', 'mid_advent', 'present'];
+$validMilestones = ['story_launch', 'kickoff', 'mid_advent', 'story_finale', 'present'];
 if (!in_array($milestone, $validMilestones, true)) {
     echo "Ungültiger Meilenstein: {$milestone}\n";
     exit(1);
@@ -68,7 +65,9 @@ try {
         SELECT n.id,
                n.last_active_at,
                cep.hop_count,
-               cep.completed_at
+               cep.completed_at,
+               cep.story_stage,
+               cep.finale_completed_at
         FROM nutzer n
         JOIN user_notification_settings s ON n.id = s.user_id
         LEFT JOIN christmas_elf_progress cep ON cep.user_id = n.id
@@ -94,6 +93,8 @@ try {
     foreach ($candidates as $candidate) {
         $userId = (int)$candidate['id'];
         $completed = !empty($candidate['completed_at']);
+        $storyStage = (int)($candidate['story_stage'] ?? 0);
+        $finaleCompleted = !empty($candidate['finale_completed_at']) || $storyStage >= 6;
         $hopCount = (int)($candidate['hop_count'] ?? 0);
 
         $milestoneKey = $milestone === 'present' ? 'present_2026' : $milestone;
@@ -101,24 +102,34 @@ try {
             continue;
         }
 
-        if ($milestone === 'kickoff') {
+        if ($milestone === 'story_launch') {
+            if ($finaleCompleted || hasRecentCampaignOrChallengePush($pdo, $userId, 48)) {
+                continue;
+            }
+            $text = "Alarm am Polarkreis! Die Weihnachts-Eismaschine ist eingefroren – ein neues 6-Etappen-Rätsel wartet! Der Wichtel schaut jetzt auch am Bildschirmrand vorbei.";
+        } elseif ($milestone === 'kickoff') {
             if ($completed || hasRecentCampaignOrChallengePush($pdo, $userId, 72)) {
                 continue;
             }
             $text = "Ho, ho, Eis! Die Weihnachts-Wichteljagd nach Lappland ist gestartet – sammle Hinweise auf der Karte und tausche Foto-Challenge-Stimmen gegen Bonus-Tipps.";
         } elseif ($milestone === 'mid_advent') {
-            if ($completed) {
+            if ($finaleCompleted) {
                 continue;
             }
             $recentlyActive = !empty($candidate['last_active_at'])
                 && strtotime((string)$candidate['last_active_at']) >= strtotime('-21 days');
-            if ($hopCount < 1 && !$recentlyActive) {
+            if ($hopCount < 1 && $storyStage < 1 && !$recentlyActive) {
                 continue;
             }
             if (hasRecentCampaignOrChallengePush($pdo, $userId, 120)) {
                 continue;
             }
-            $text = "Der Weihnachtswichtel hat neue Spuren Richtung Lappland hinterlassen! Hol dir deinen Hinweis im Aktions-Hub und finde die Eis-Werkstatt.";
+            $text = "Neue Etappen im Weihnachts-Eisrätsel sind offen! Hol dir die fehlenden Geheimzutaten – alle bisherigen Rätsel kannst du direkt nahtlos aufholen.";
+        } elseif ($milestone === 'story_finale') {
+            if ($finaleCompleted || hasRecentCampaignOrChallengePush($pdo, $userId, 72)) {
+                continue;
+            }
+            $text = "Finale am Polarkreis! Alle 6 Rätsel-Etappen sind jetzt offen – starte die Weihnachts-Eismaschine in Lappland und sichere dir den Sonder-Award!";
         } else {
             $stmtHasPresent->execute(['user_id' => $userId]);
             if ($stmtHasPresent->fetchColumn()) {

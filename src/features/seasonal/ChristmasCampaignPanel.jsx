@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import styled from 'styled-components';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { CAMPAIGN_STATUS } from './campaigns';
+import { formatUnlockDateLabel } from './christmasElfHelpers';
 import {
   claimChristmasDailyHint,
   claimChristmasPhotoVoteHint,
@@ -13,6 +14,7 @@ const dispatchProgressEvent = (detail) => {
 };
 
 const ChristmasCampaignPanel = ({ campaign, isLoggedIn, onLogin, onClose, archived = false }) => {
+  const navigate = useNavigate();
   const [state, setState] = useState({
     loading: false,
     error: null,
@@ -81,6 +83,8 @@ const ChristmasCampaignPanel = ({ campaign, isLoggedIn, onLogin, onClose, archiv
   const photoChallenge = progress?.photo_challenge || null;
   const adventLights = Array.isArray(progress?.advent_lights) ? progress.advent_lights : [];
   const winterActivity = progress?.winter_activity || null;
+  const story = progress?.story || null;
+  const workshop = progress?.workshop || null;
 
   const infoText = useMemo(() => {
     if (!progress) {
@@ -191,11 +195,74 @@ const ChristmasCampaignPanel = ({ campaign, isLoggedIn, onLogin, onClose, archiv
                   <span>{progress.daily_hint_available ? 'Tageshinweis bereit' : 'Tageshinweis heute geholt'}</span>
                 </ProgressMeta>
                 {campaign?.status === CAMPAIGN_STATUS.ACTIVE && (
-                  <MapCta to="/" onClick={onClose}>
-                    Auf der Karte suchen
-                  </MapCta>
+                  <HeroActionsRow>
+                    <HeroActionBtn
+                      type="button"
+                      onClick={() => {
+                        onClose?.();
+                        window.dispatchEvent(new CustomEvent('seasonal:open-christmas-riddle', {
+                          detail: { source: 'panel', data: state.data },
+                        }));
+                      }}
+                    >
+                      Aktuelles Rätsel öffnen
+                    </HeroActionBtn>
+                    {!progress.finale_completed && (
+                      <HeroSecondaryBtn
+                        type="button"
+                        onClick={() => {
+                          onClose?.();
+                          navigate('/');
+                          window.setTimeout(() => {
+                            window.dispatchEvent(new CustomEvent('seasonal:relocate-christmas-elf'));
+                          }, 250);
+                        }}
+                      >
+                        Wichtel in meiner Nähe rufen
+                      </HeroSecondaryBtn>
+                    )}
+                    <MapCta to="/" onClick={onClose}>
+                      Auf der Karte suchen
+                    </MapCta>
+                  </HeroActionsRow>
                 )}
               </ProgressCard>
+
+              {story && (
+                <StorySection>
+                  <SubHeading>Rettet die Weihnachts-Eismaschine ({story.completed_stage}/{story.total_stages} Etappen)</SubHeading>
+                  <Lead style={{ marginTop: 0, fontSize: '0.9rem', color: '#4b5563' }}>
+                    {story.finale_completed
+                      ? 'Geschafft! Du hast alle 5 Geheimzutaten gesammelt und die Weihnachts-Eismaschine am Polarkreis wieder gestartet.'
+                      : story.active_stage
+                        ? `Aktive Etappe ${story.active_stage.stage_number}: ${story.active_stage.title}. Spätstarter können alle bereits freigeschalteten Etappen nahtlos aufholen!`
+                        : `Stark! Etappe ${story.completed_stage + 1} öffnet am ${formatUnlockDateLabel(story.next_unlock_at)}.`}
+                  </Lead>
+                  <StoryStagesGrid>
+                    {(story.stages_summary || []).map((stage) => (
+                      <StoryStageCard key={stage.id} $status={stage.status}>
+                        <StoryStageTop>
+                          <span>{stage.status === 'completed' ? (stage.ingredient?.emoji || '✅') : stage.status === 'active' ? '✨' : '🔒'}</span>
+                          <span>Etappe {stage.stage_number}</span>
+                        </StoryStageTop>
+                        <strong>{stage.title}</strong>
+                        <small>
+                          {stage.status === 'completed'
+                            ? stage.ingredient?.name || 'Abgeschlossen'
+                            : stage.status === 'active'
+                              ? 'Jetzt lösbar'
+                              : `Ab ${formatUnlockDateLabel(stage.unlock_at)}`}
+                        </small>
+                      </StoryStageCard>
+                    ))}
+                  </StoryStagesGrid>
+                  {workshop && !workshop.unlocked && (
+                    <Hint>
+                      Lappland-Werkstatt: Wird auf der Karte sichtbar, sobald Etappe 1 gelöst ist und mindestens 3 Hinweise gesammelt wurden ({totalHintsFound}/3 Hinweise).
+                    </Hint>
+                  )}
+                </StorySection>
+              )}
 
               {adventLights.length > 0 && (
                 <AdventSection>
@@ -377,6 +444,73 @@ const ProgressMeta = styled.div`
   flex-wrap: wrap;
   font-weight: 700;
   font-size: 0.84rem;
+`;
+
+const HeroActionsRow = styled.div`
+  margin-top: 0.85rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+`;
+
+const HeroActionBtn = styled.button`
+  border: none;
+  border-radius: 999px;
+  padding: 0.52rem 0.95rem;
+  background: #fde68a;
+  color: #78350f;
+  font-weight: 800;
+  font-size: 0.86rem;
+  cursor: pointer;
+`;
+
+const HeroSecondaryBtn = styled.button`
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  border-radius: 999px;
+  padding: 0.48rem 0.92rem;
+  background: rgba(255, 255, 255, 0.14);
+  color: inherit;
+  font-weight: 700;
+  font-size: 0.84rem;
+  cursor: pointer;
+`;
+
+const StorySection = styled.div`
+  margin-top: 0.95rem;
+`;
+
+const StoryStagesGrid = styled.div`
+  margin-top: 0.6rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.5rem;
+`;
+
+const StoryStageCard = styled.div`
+  border-radius: 11px;
+  padding: 0.65rem;
+  border: 1px solid ${({ $status }) => (
+    $status === 'completed' ? '#86efac' : $status === 'active' ? '#f59e0b' : '#e5d5bc'
+  )};
+  background: ${({ $status }) => (
+    $status === 'completed' ? '#ecfdf5' : $status === 'active' ? '#fffbeb' : '#faf7f2'
+  )};
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+
+  small {
+    color: #4b5563;
+  }
+`;
+
+const StoryStageTop = styled.div`
+  display: flex;
+  justify-content: space-between;
+  font-weight: 800;
+  color: #143326;
 `;
 
 const MapCta = styled(Link)`

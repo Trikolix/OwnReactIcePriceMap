@@ -26,12 +26,17 @@ function getSeasonalCampaignConfig(string $campaignId): ?array
             'period_end' => '2027-01-06 23:59:59',
             'present_period_start' => '2026-12-23 00:00:00',
             'present_period_end' => '2027-01-01 23:59:59',
-            'elf_min_zoom' => 11,
+            'elf_min_zoom' => 9,
             'workshop_min_zoom' => 6,
             'award_action_key' => 'hideout_found',
             'award_level' => 4,
-            'visible_spawn_probability' => 64,
+            'finale_award_level' => 5,
+            'visible_spawn_probability' => 85,
             'photo_votes_per_bonus_hint' => 5,
+            'workshop_unlock_requirements' => [
+                'story_stage' => 1,
+                'total_hints' => 3,
+            ],
             'workshop_location' => [
                 'name' => 'Geheime Weihnachts-Eiswerkstatt am Polarkreis (Rovaniemi, Lappland)',
                 'lat' => 66.5436,
@@ -242,6 +247,8 @@ function getEasterMapContextFromPayload(?array $payload = null): array
         'center' => $center,
         'visible_shops' => sanitizeShopPool($data['visible_shops'] ?? []),
         'nearby_shops' => sanitizeShopPool($data['nearby_shops'] ?? []),
+        'relocate_if_far' => !empty($data['relocate_if_far']),
+        'force_relocate' => !empty($data['force_relocate']),
     ];
 }
 
@@ -858,6 +865,18 @@ function grantSeasonalActionAward(PDO $pdo, string $campaignId, string $actionKe
     if ($campaignId === 'christmas_2026' && $actionKey === 'hideout_found') {
         $config = getSeasonalCampaignConfig('christmas_2026');
         $awardLevel = (int)($config['award_level'] ?? 4);
+        $evaluator = new SecretClickAwardEvaluator();
+        $achievements = $evaluator->evaluate($userId, $awardLevel);
+        if (!empty($achievements)) {
+            require_once __DIR__ . '/levelsystem.php';
+            updateUserLevelIfChanged($pdo, $userId);
+        }
+        return $achievements;
+    }
+
+    if ($campaignId === 'christmas_2026' && $actionKey === 'finale_completed') {
+        $config = getSeasonalCampaignConfig('christmas_2026');
+        $awardLevel = (int)($config['finale_award_level'] ?? 5);
         $evaluator = new SecretClickAwardEvaluator();
         $achievements = $evaluator->evaluate($userId, $awardLevel);
         if (!empty($achievements)) {

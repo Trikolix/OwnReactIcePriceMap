@@ -38,11 +38,11 @@ $row = $normalized['row'];
 $history = $normalized['path'];
 $progress = $normalized['progress'];
 
-if (!empty($progress['completed'])) {
+if (!empty($progress['finale_completed'])) {
     echo json_encode([
         'success' => true,
         'phase' => $phase,
-        'message' => 'Die Weihnachts-Eiswerkstatt in Lappland wurde bereits gefunden.',
+        'message' => 'Du hast bereits alle 6 Etappen und das Weihnachts-Eisrezept 2026 abgeschlossen!',
         'progress' => $progress,
         'rules' => $normalized['rules'],
         'achievements' => [],
@@ -153,6 +153,7 @@ if ($isCorrect) {
     $encounterType = 'workshop';
     $hint = buildChristmasWorkshopHint($updatedFoundHints, $userId . '|xmas-quiz-win|' . $nextHopCount);
     saveChristmasLastHint($pdo, $userId, $hint);
+    $storyUpdate = recordChristmasQuizSuccessForStory($pdo, $row, $progress['photo_challenge'] ?? [], $config);
     $directionNote = sprintf('Weitergezogen ist der Wichtel übrigens %s.', $direction['phrase']);
     $message = $hint['text'];
 } else {
@@ -161,6 +162,7 @@ if ($isCorrect) {
     if (empty($row['last_hint_json'])) {
         saveChristmasLastHint($pdo, $userId, $hint);
     }
+    $storyUpdate = ['changed' => false, 'note' => null];
     $directionNote = $hint['text'];
     $message = $hint['text'];
 }
@@ -174,6 +176,7 @@ echo json_encode([
     'direction' => $direction,
     'message' => $message,
     'hint' => $hint,
+    'story_note' => $storyUpdate['note'] ?? null,
     'quiz_result' => [
         'quiz_id' => (string)$evaluatedQuiz['quiz']['id'],
         'is_correct' => $isCorrect,
@@ -183,6 +186,7 @@ echo json_encode([
         'fun_fact' => $evaluatedQuiz['fun_fact'],
         'reward_hint' => $isCorrect ? $hint : null,
         'direction_text' => $directionNote,
+        'story_note' => $storyUpdate['note'] ?? null,
     ],
     'progress' => $normalized['progress'],
     'rules' => $normalized['rules'],

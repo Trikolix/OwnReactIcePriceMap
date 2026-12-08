@@ -33,6 +33,20 @@ $auth = requireAuth($pdo);
 $userId = (int)$auth['user_id'];
 $normalized = normalizeChristmasProgressRow($pdo, $userId, $config, false);
 $alreadyCompleted = !empty($normalized['progress']['completed']);
+$workshopUnlocked = !empty($normalized['progress']['workshop']['unlocked']);
+
+if (!$alreadyCompleted && !$workshopUnlocked) {
+    http_response_code(403);
+    echo json_encode([
+        'success' => false,
+        'phase' => $phase,
+        'message' => 'Die Eis-Werkstatt ist noch im Schneesturm verborgen. Schließe zuerst Etappe 1 ab und sammle mindestens 3 Hinweise!',
+        'progress' => $normalized['progress'],
+        'rules' => $normalized['rules'],
+        'achievements' => [],
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
 
 if (!$alreadyCompleted) {
     $stmt = $pdo->prepare(

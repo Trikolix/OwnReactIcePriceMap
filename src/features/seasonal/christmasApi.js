@@ -70,3 +70,14 @@ export const discoverChristmasWorkshop = async () => {
   });
   return toJson(response);
 };
+
+export const submitChristmasStoryAction = async (payload) => {
+  const response = await fetch(`${getApiBase()}/api/christmas_story_action.php`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload || {}),
+  });
+  return toJson(response);
+};

@@ -198,7 +198,7 @@ export const seasonalCampaignDefinitions = [
       resultsHighlightEnd: new Date('2027-01-14T00:00:00+01:00'),
     },
     mapRules: {
-      elfMinZoom: 11,
+      elfMinZoom: 9,
       workshopMinZoom: 6,
     },
     api: {
@@ -207,6 +207,7 @@ export const seasonalCampaignDefinitions = [
       dailyHint: '/api/christmas_elf_daily_hint.php',
       photoVoteHint: '/api/christmas_photo_vote_hint.php',
       workshopDiscover: '/api/christmas_workshop_discover.php',
+      storyAction: '/api/christmas_story_action.php',
     },
     getStatus(now = new Date()) {
       if (now < this.schedule.start) {
