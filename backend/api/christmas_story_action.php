@@ -267,7 +267,7 @@ if ($action === 'submit_riddle') {
             echo json_encode([
                 'success' => false,
                 'phase' => $phase,
-                'message' => 'Fast! Denke an das norwegische Eis-Archipel aus der Weihnachtsaktion 2025.',
+                'message' => 'Fast! Gesucht ist der nördlichste Bundesstaat der USA – berühmt für Gletscher und Polarlichter.',
                 'progress' => $fresh['progress'],
                 'rules' => $fresh['rules'],
             ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -282,7 +282,7 @@ if ($action === 'submit_riddle') {
             'success' => true,
             'phase' => $phase,
             'is_correct' => true,
-            'message' => 'Korrekt! Die dritte geheime Station bei Spitzbergen ist jetzt auf deiner Weltkarte sichtbar.',
+            'message' => 'Korrekt! Die dritte weltweite Zutaten-Station in Alaska ist jetzt auf deiner Weltkarte sichtbar.',
             'progress' => $fresh['progress'],
             'rules' => $fresh['rules'],
             'achievements' => [],

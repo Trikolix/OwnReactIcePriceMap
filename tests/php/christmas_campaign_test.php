@@ -231,7 +231,18 @@ $stage1StationReady = buildChristmasStoryPayload([
     'completed_at' => null,
     'finale_completed_at' => null,
 ], ['campaign_votes_cast' => 0, 'all_open_completed' => false], $config, $dec08);
-expectChristmasResult($stage1StationReady['active_secret_station']['id'], 'station_1_jukkasjarvi', 'Secret station 1 unlocks after 2 quizzes');
+expectChristmasResult($stage1StationReady['active_secret_station']['id'], 'station_1_sapporo', 'Secret station 1 unlocks after 2 quizzes');
+
+// Verify all 3 secret ingredient stations are far away (> 2000 km) from Rovaniemi workshop
+$workshopLat = (float)$config['workshop_location']['lat'];
+$workshopLng = (float)$config['workshop_location']['lng'];
+foreach ([1, 3, 5] as $stationStageNum) {
+    $stageDef = getChristmasStoryStageByNumber($stationStageNum);
+    $st = $stageDef['secret_station'] ?? null;
+    expectChristmasTrue(is_array($st), "Stage {$stationStageNum} defines a secret station");
+    $distKm = approximateDistanceKm($workshopLat, $workshopLng, (float)$st['lat'], (float)$st['lng']);
+    expectChristmasTrue($distKm > 2000.0, "Station {$st['id']} is at least 2000 km away from Rovaniemi ({$distKm} km)");
+}
 
 $dec17 = new DateTimeImmutable('2026-12-17 12:00:00', $berlin);
 $latecomerStory = buildChristmasStoryPayload([
@@ -259,14 +270,14 @@ $stage3Unlocked = buildChristmasStoryPayload([
     'completed_at' => null,
     'finale_completed_at' => null,
 ], ['campaign_votes_cast' => 3, 'all_open_completed' => false], $config, $dec13);
-expectChristmasResult($stage3Unlocked['active_secret_station']['id'], 'station_2_reykjavik', 'Secret station 2 unlocks with 3 photo votes');
+expectChristmasResult($stage3Unlocked['active_secret_station']['id'], 'station_2_patagonia', 'Secret station 2 unlocks with 3 photo votes');
 
 // 10. Puzzle answer evaluators
 expectChristmasResult(evaluateChristmasStage2Codeword(' Stern-Anis '), true, 'Stage 2 accepts Sternanis');
 expectChristmasResult(evaluateChristmasStage2Codeword('Zimt'), false, 'Stage 2 rejects wrong codeword');
 expectChristmasResult(evaluateChristmasStage4Logic(2), true, 'Stage 4 accepts Nisse');
 expectChristmasResult(evaluateChristmasStage4Logic(0), false, 'Stage 4 rejects wrong elf');
-expectChristmasResult(evaluateChristmasStage5Choice(1), true, 'Stage 5 accepts Spitzbergen');
+expectChristmasResult(evaluateChristmasStage5Choice(1), true, 'Stage 5 accepts Alaska');
 expectChristmasResult(
     evaluateChristmasStage6RecipeOrder(['glacier_milk', 'polar_vanilla', 'star_cinnamon', 'aurora_caramel', 'snow_mint']),
     true,

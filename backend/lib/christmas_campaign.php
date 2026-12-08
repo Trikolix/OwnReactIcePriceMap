@@ -610,7 +610,7 @@ function recordChristmasQuizSuccessForStory(
                 $storyState['stage1_quiz_correct'] = (int)$storyState['stage1_quiz_correct'] + 1;
                 $stageChanged = true;
                 if ($storyState['stage1_quiz_correct'] >= $required) {
-                    $note = 'Geheimspur 1 freigeschaltet! Schau im Rätsel-Menü nach dem Hinweis zur ersten Karten-Station.';
+                    $note = 'Zutaten-Spur 1 freigeschaltet! Schau im Tab „Zutaten-Jagd“ nach dem Hinweis zur ersten weltweiten Karten-Station.';
                 } else {
                     $note = sprintf(
                         'Etappe 1 Fortschritt: %d/%d Wichtel-Quizfragen richtig gelöst.',
@@ -628,7 +628,7 @@ function recordChristmasQuizSuccessForStory(
                 $storyState['stage3_quiz_correct'] = (int)$storyState['stage3_quiz_correct'] + 1;
                 $stageChanged = true;
                 if ($storyState['stage3_quiz_correct'] >= $requiredQuiz) {
-                    $note = 'Geheimspur 2 freigeschaltet! Die zweite Karten-Station wartet im hohen Nordatlantik.';
+                    $note = 'Zutaten-Spur 3 freigeschaltet! Schau im Tab „Zutaten-Jagd“ nach dem Hinweis auf der Südhalbkugel.';
                 } else {
                     $note = sprintf(
                         'Etappe 3 Alternativweg: %d/%d Wichtel-Quizfragen gelöst.',

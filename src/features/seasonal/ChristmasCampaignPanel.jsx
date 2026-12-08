@@ -173,9 +173,27 @@ const ChristmasCampaignPanel = ({ campaign, isLoggedIn, onLogin, onClose, archiv
 
           {progress && (
             <>
+              <TwoMissionsBanner>
+                <strong>So funktioniert die Weihnachtsaktion 2026 (2 parallele Missionen)</strong>
+                <MissionExplainGrid>
+                  <MissionExplainItem>
+                    <strong>1. Weltweite Zutaten-Jagd (6 Etappen)</strong>
+                    <span>
+                      Sammle 5 geheime Eis-Zutaten über weltweite Karten-Stationen & Rätsel (Asien, Südamerika, Nordamerika) → Abschluss-Award Level 5.
+                    </span>
+                  </MissionExplainItem>
+                  <MissionExplainItem>
+                    <strong>2. Suche nach der Weihnachtswerkstatt</strong>
+                    <span>
+                      Löse Wichtel-Quizze & stimme bei Fotos ab, um Tipps zur geheimen Werkstatt am Polarkreis zu erhalten → Award Level 4 & Finale-Ort ab 22.12.
+                    </span>
+                  </MissionExplainItem>
+                </MissionExplainGrid>
+              </TwoMissionsBanner>
+
               <ProgressCard $done={progress.completed}>
                 <ProgressEyebrow>
-                  {progress.completed ? 'Polarexpedition abgeschlossen' : 'Wichteljagd nach Lappland'}
+                  {progress.completed ? 'Mission 2 abgeschlossen' : 'Mission 2 · Suche nach der geheimen Weihnachtswerkstatt'}
                 </ProgressEyebrow>
                 <ProgressHeadline>
                   {progress.completed
@@ -185,13 +203,13 @@ const ChristmasCampaignPanel = ({ campaign, isLoggedIn, onLogin, onClose, archiv
                 {infoText && <Lead>{infoText}</Lead>}
                 {progress.hint?.text && (
                   <ActiveHintBox>
-                    <strong>Aktueller Hinweis:</strong> {progress.hint.text}
+                    <strong>Werkstatt-Tipp:</strong> {progress.hint.text}
                   </ActiveHintBox>
                 )}
                 <ProgressMeta>
                   <span>Wichtel-Sprünge: {trackedHops}</span>
                   <span>Quiz gelöst: {Number(progress.quiz_correct_count || 0)}</span>
-                  <span>Gesammelte Tipps: {totalHintsFound}</span>
+                  <span>Werkstatt-Tipps: {totalHintsFound}</span>
                   <span>{progress.daily_hint_available ? 'Tageshinweis bereit' : 'Tageshinweis heute geholt'}</span>
                 </ProgressMeta>
                 {campaign?.status === CAMPAIGN_STATUS.ACTIVE && (
@@ -205,7 +223,7 @@ const ChristmasCampaignPanel = ({ campaign, isLoggedIn, onLogin, onClose, archiv
                         }));
                       }}
                     >
-                      Aktuelles Rätsel öffnen
+                      Zutaten-Rätsel öffnen
                     </HeroActionBtn>
                     {!progress.finale_completed && (
                       <HeroSecondaryBtn
@@ -230,13 +248,13 @@ const ChristmasCampaignPanel = ({ campaign, isLoggedIn, onLogin, onClose, archiv
 
               {story && (
                 <StorySection>
-                  <SubHeading>Rettet die Weihnachts-Eismaschine ({story.completed_stage}/{story.total_stages} Etappen)</SubHeading>
+                  <SubHeading>Mission 1 · Weltweite Zutaten-Jagd ({story.completed_stage}/{story.total_stages} Etappen)</SubHeading>
                   <Lead style={{ marginTop: 0, fontSize: '0.9rem', color: '#4b5563' }}>
                     {story.finale_completed
-                      ? 'Geschafft! Du hast alle 5 Geheimzutaten gesammelt und die Weihnachts-Eismaschine am Polarkreis wieder gestartet.'
+                      ? 'Geschafft! Du hast alle 5 Geheimzutaten weltweit eingesammelt und die Weihnachts-Eismaschine am Polarkreis wieder gestartet.'
                       : story.active_stage
-                        ? `Aktive Etappe ${story.active_stage.stage_number}: ${story.active_stage.title}. Spätstarter können alle bereits freigeschalteten Etappen nahtlos aufholen!`
-                        : `Stark! Etappe ${story.completed_stage + 1} öffnet am ${formatUnlockDateLabel(story.next_unlock_at)}.`}
+                        ? `Aktive Etappe ${story.active_stage.stage_number}: ${story.active_stage.title}. Die Zutaten liegen weit verstreut auf verschiedenen Kontinenten – nicht direkt an der Werkstatt! Spätstarter holen vergangene Etappen nahtlos auf.`
+                        : `Stark! Etappe ${story.completed_stage + 1} der Zutaten-Jagd öffnet am ${formatUnlockDateLabel(story.next_unlock_at)}.`}
                   </Lead>
                   <StoryStagesGrid>
                     {(story.stages_summary || []).map((stage) => (
@@ -258,7 +276,7 @@ const ChristmasCampaignPanel = ({ campaign, isLoggedIn, onLogin, onClose, archiv
                   </StoryStagesGrid>
                   {workshop && !workshop.unlocked && (
                     <Hint>
-                      Lappland-Werkstatt: Wird auf der Karte sichtbar, sobald Etappe 1 gelöst ist und mindestens 3 Hinweise gesammelt wurden ({totalHintsFound}/3 Hinweise).
+                      Hinweis zur Trennung: Die Lappland-Werkstatt (Mission 2) erscheint erst auf der Karte, wenn Etappe 1 gelöst wurde und mindestens 3 Werkstatt-Tipps gesammelt wurden (Etappe {story.completed_stage}/1 · Tipps {totalHintsFound}/3).
                     </Hint>
                   )}
                 </StorySection>
@@ -675,4 +693,37 @@ const ErrorText = styled.p`
   color: #b91c1c;
   font-size: 0.86rem;
   font-weight: 700;
+`;
+
+const TwoMissionsBanner = styled.div`
+  margin-bottom: 0.85rem;
+  padding: 0.85rem;
+  border-radius: 14px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #78350f;
+  font-size: 0.86rem;
+`;
+
+const MissionExplainGrid = styled.div`
+  margin-top: 0.55rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.55rem;
+`;
+
+const MissionExplainItem = styled.div`
+  padding: 0.6rem 0.7rem;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #f3e8d2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  color: #374151;
+  line-height: 1.4;
+
+  strong {
+    color: #143326;
+  }
 `;

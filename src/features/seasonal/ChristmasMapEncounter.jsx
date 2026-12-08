@@ -461,10 +461,13 @@ const ChristmasMapEncounter = ({
           eventHandlers={{ click: handleStationClick }}
         >
           <Popup>
-            <div style={{ textAlign: 'center', minWidth: 200 }}>
+            <div style={{ textAlign: 'center', minWidth: 210 }}>
+              <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#0369a1', textTransform: 'uppercase', marginBottom: 4 }}>
+                Weltweite Zutaten-Jagd
+              </div>
               <h4 style={{ margin: '0 0 6px' }}>{activeSecretStation.name}</h4>
               <p style={{ margin: 0, lineHeight: 1.4 }}>
-                Geheime Karten-Station freigeschaltet! Klick sie direkt an, um die Zutat einzusammeln.
+                Das ist eine weltweite Zutaten-Station (nicht die Weihnachtswerkstatt). Klick sie direkt an, um die Zutat einzusammeln!
               </p>
             </div>
           </Popup>

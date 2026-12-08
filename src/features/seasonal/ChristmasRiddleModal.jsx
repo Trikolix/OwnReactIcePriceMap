@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import styled from 'styled-components';
 import { buildPublicAssetUrl } from '../../utils/assets.jsx';
@@ -20,9 +20,11 @@ const ChristmasRiddleModal = ({
   onProgressUpdated,
   onNavigate,
 }) => {
+  const wasOpenRef = useRef(false);
   const [quizState, setQuizState] = useState({
     submitting: false,
     selectedIndex: null,
+    answeredQuiz: null,
     result: null,
     error: '',
   });
@@ -42,10 +44,16 @@ const ChristmasRiddleModal = ({
 
   useEffect(() => {
     if (!open) {
+      wasOpenRef.current = false;
       return;
     }
 
-    setQuizState({ submitting: false, selectedIndex: null, result: null, error: '' });
+    if (wasOpenRef.current) {
+      return;
+    }
+    wasOpenRef.current = true;
+
+    setQuizState({ submitting: false, selectedIndex: null, answeredQuiz: null, result: null, error: '' });
     setRiddleState({ submitting: false, error: '', helpHint: '', feedback: initialMessage || '' });
     setCodeword('');
     setRecipeSelection([]);
@@ -80,9 +88,12 @@ const ChristmasRiddleModal = ({
       return;
     }
 
+    const submittedQuiz = currentQuiz;
+
     setQuizState({
       submitting: true,
       selectedIndex: optionIndex,
+      answeredQuiz: submittedQuiz,
       result: null,
       error: '',
     });
@@ -91,12 +102,12 @@ const ChristmasRiddleModal = ({
       const data = mapContext
         ? await advanceChristmasElfHop({
             ...mapContext,
-            quiz_id: currentQuiz.id,
+            quiz_id: submittedQuiz.id,
             answer_index: optionIndex,
           })
         : await submitChristmasStoryAction({
             action: 'answer_quiz',
-            quiz_id: currentQuiz.id,
+            quiz_id: submittedQuiz.id,
             answer_index: optionIndex,
           });
 
@@ -107,6 +118,7 @@ const ChristmasRiddleModal = ({
       setQuizState({
         submitting: false,
         selectedIndex: optionIndex,
+        answeredQuiz: submittedQuiz,
         result: data?.quiz_result || null,
         error: '',
       });
@@ -114,6 +126,7 @@ const ChristmasRiddleModal = ({
       setQuizState({
         submitting: false,
         selectedIndex: optionIndex,
+        answeredQuiz: submittedQuiz,
         result: null,
         error: error.message || 'Antwort konnte gerade nicht geprüft werden.',
       });
@@ -234,35 +247,45 @@ const ChristmasRiddleModal = ({
   };
 
   const renderQuizBlock = () => {
-    if (!currentQuiz) {
+    const displayQuiz = (quizState.submitting || quizState.result || quizState.error) && quizState.answeredQuiz
+      ? quizState.answeredQuiz
+      : currentQuiz;
+
+    if (!displayQuiz) {
       return (
         <InfoBox>
-          Aktuell bereitet der Wichtel neue Fragen vor. Schau einfach in den Etappen-Fortschritt!
+          Aktuell bereitet der Wichtel neue Fragen vor. Schau einfach in die Zutaten-Jagd!
         </InfoBox>
       );
     }
 
+    const stationJustUnlocked = Boolean(
+      quizState.result?.is_correct
+      && activeStage?.station_unlocked
+      && (activeStage?.stage_number === 1 || activeStage?.stage_number === 3)
+    );
+
     return (
       <SectionBlock>
         <BadgeRow>
-          <CategoryPill>{currentQuiz.category}</CategoryPill>
+          <CategoryPill>{displayQuiz.category}</CategoryPill>
           <SmallPill>Wichtel-Quiz</SmallPill>
         </BadgeRow>
 
         {!quizState.result && (
           <SubIntro>
-            {activeStage?.stage_number === 1
-              ? `Löse ${activeStage.quiz_progress?.required ?? 2} Quizfragen, um Geheimspur 1 freizuschalten (${activeStage.quiz_progress?.current ?? 0}/${activeStage.quiz_progress?.required ?? 2} gelöst).`
+            {activeStage?.stage_number === 1 && !activeStage?.station_unlocked
+              ? `Mission 1 & 2 gleichzeitig: Richtig antworten liefert einen Werkstatt-Tipp UND schaltet bei 2 Treffern deine erste weltweite Zutaten-Station frei (${activeStage.quiz_progress?.current ?? 0}/${activeStage.quiz_progress?.required ?? 2} gelöst).`
               : activeStage?.stage_number === 3 && !activeStage?.station_unlocked
-                ? `Jede richtige Antwort hilft beim Freischalten von Eis-Spur 2 (${activeStage.community_progress?.quiz_current ?? 0}/${activeStage.community_progress?.quiz_required ?? 2} Quizfragen).`
-                : 'Beantworte die Frage richtig für einen neuen Werkstatthinweis nach Lappland!'}
+                ? `Jede richtige Antwort liefert einen Werkstatt-Tipp und bringt dich der Zutaten-Station auf der Südhalbkugel näher (${activeStage.community_progress?.quiz_current ?? 0}/${activeStage.community_progress?.quiz_required ?? 2} gelöst).`
+                : 'Beantworte die Quizfrage richtig für einen neuen Hinweis auf die geheime Weihnachtswerkstatt am Polarkreis!'}
           </SubIntro>
         )}
 
-        <QuestionText>{currentQuiz.question}</QuestionText>
+        <QuestionText>{displayQuiz.question}</QuestionText>
 
         <OptionsList>
-          {(currentQuiz.options || []).map((optionText, index) => {
+          {(displayQuiz.options || []).map((optionText, index) => {
             const result = quizState.result;
             const isSelected = quizState.selectedIndex === index;
             const isCorrectOption = result ? Number(result.correct_index) === index : false;
@@ -270,7 +293,7 @@ const ChristmasRiddleModal = ({
 
             return (
               <OptionButton
-                key={`${currentQuiz.id}-${index}`}
+                key={`${displayQuiz.id}-${index}`}
                 type="button"
                 disabled={quizState.submitting || Boolean(result)}
                 $correct={isCorrectOption}
@@ -299,7 +322,9 @@ const ChristmasRiddleModal = ({
                   : `Knapp daneben! Richtige Antwort: „${quizState.result.correct_option}“`}
               </strong>
               {quizState.result.reward_hint?.text && (
-                <RewardHintText>{quizState.result.reward_hint.text}</RewardHintText>
+                <RewardHintText>
+                  <strong>Werkstatt-Tipp:</strong> {quizState.result.reward_hint.text}
+                </RewardHintText>
               )}
               {quizState.result.story_note && (
                 <StoryNote>{quizState.result.story_note}</StoryNote>
@@ -316,17 +341,35 @@ const ChristmasRiddleModal = ({
             )}
 
             <ActionRow>
-              {activeStage && (
-                <SecondaryButton type="button" onClick={() => setShowQuizView(false)}>
-                  Zur Etappen-Übersicht
-                </SecondaryButton>
+              {stationJustUnlocked ? (
+                <>
+                  {currentQuiz && (
+                    <SecondaryButton
+                      type="button"
+                      onClick={() => setQuizState({ submitting: false, selectedIndex: null, answeredQuiz: null, result: null, error: '' })}
+                    >
+                      Weitere Quizfrage
+                    </SecondaryButton>
+                  )}
+                  <PrimaryButton type="button" onClick={() => setShowQuizView(false)}>
+                    Zur freigeschalteten Zutaten-Spur
+                  </PrimaryButton>
+                </>
+              ) : (
+                <>
+                  {activeStage && (
+                    <SecondaryButton type="button" onClick={() => setShowQuizView(false)}>
+                      Zur Zutaten-Jagd
+                    </SecondaryButton>
+                  )}
+                  <PrimaryButton
+                    type="button"
+                    onClick={() => setQuizState({ submitting: false, selectedIndex: null, answeredQuiz: null, result: null, error: '' })}
+                  >
+                    Nächste Quizfrage
+                  </PrimaryButton>
+                </>
               )}
-              <PrimaryButton
-                type="button"
-                onClick={() => setQuizState({ submitting: false, selectedIndex: null, result: null, error: '' })}
-              >
-                Nächste Quizfrage
-              </PrimaryButton>
             </ActionRow>
           </ResultSection>
         )}
@@ -385,8 +428,11 @@ const ChristmasRiddleModal = ({
         <SectionBlock>
           <StageTitle>Etappe {stageNumber}: {activeStage.title}</StageTitle>
           <StationClueBox>
-            <strong>Geheime Karten-Station freigeschaltet!</strong>
+            <strong>Weltweite Zutaten-Station freigeschaltet (nicht die Weihnachtswerkstatt!)</strong>
             <p style={{ margin: '0.4rem 0 0' }}>{activeStage.station_clue}</p>
+            <p style={{ margin: '0.45rem 0 0', fontSize: '0.82rem', opacity: 0.9 }}>
+              Zoome auf der Weltkarte an den beschriebenen Ort, tippe den blauen Eiskristall-Marker an und sichere dir die Zutat.
+            </p>
           </StationClueBox>
           <ActionRow>
             <PrimaryButton type="button" onClick={() => handleNavigateTo('/')}>
@@ -621,6 +667,17 @@ const ChristmasRiddleModal = ({
           </SectionBlock>
         ) : (
           <>
+            <MissionGuideStrip>
+              <MissionGuidePill>
+                <strong>🧪 1. Zutaten-Jagd (6 Etappen)</strong>
+                <span>Weltweit verstreute Zutaten-Stationen & Rätsel → Award Level 5</span>
+              </MissionGuidePill>
+              <MissionGuidePill>
+                <strong>🏠 2. Weihnachtswerkstatt</strong>
+                <span>Wichtel-Tipps führen zum Versteck am Polarkreis → Award Level 4</span>
+              </MissionGuidePill>
+            </MissionGuideStrip>
+
             {story?.stages_summary && (
               <StagesStrip aria-label="Etappen-Fortschritt">
                 {story.stages_summary.map((stage) => {
@@ -647,10 +704,10 @@ const ChristmasRiddleModal = ({
             {story && !story.finale_completed && currentQuiz && (
               <ModeTabs>
                 <ModeTab type="button" $active={!showQuizView} onClick={() => setShowQuizView(false)}>
-                  Rätsel-Etappe ({story.completed_stage}/{story.total_stages})
+                  🧪 Zutaten-Jagd ({story.completed_stage}/{story.total_stages})
                 </ModeTab>
                 <ModeTab type="button" $active={showQuizView} onClick={() => setShowQuizView(true)}>
-                  Wichtel-Quiz ({progress?.total_hints_found ?? 0} Tipps)
+                  🗺️ Wichtel-Quiz & Werkstatt-Tipps ({progress?.total_hints_found ?? 0})
                 </ModeTab>
               </ModeTabs>
             )}
@@ -664,9 +721,13 @@ const ChristmasRiddleModal = ({
 
             {showQuizView ? renderQuizBlock() : renderStoryStageContent()}
 
-            {progress?.workshop && !progress.workshop.unlocked && (
+            {progress?.workshop && (
               <WorkshopGateNote>
-                Geheime Eis-Werkstatt in Lappland: Öffnet ab Etappe 1 + mindestens 3 Hinweisen ({progress.workshop.current_hints ?? 0}/3 Hinweise).
+                {!progress.workshop.unlocked
+                  ? `🏠 Mission 2 (Weihnachtswerkstatt): Erscheint auf der Karte, sobald Etappe 1 abgeschlossen und 3 Werkstatt-Hinweise gesammelt wurden (Etappe ${story?.completed_stage ?? 0}/1 · Hinweise ${progress.workshop.current_hints ?? 0}/3).`
+                  : !progress.completed
+                    ? '🏠 Mission 2 freigeschaltet! Die geheime Weihnachtswerkstatt ist jetzt auf der Karte sichtbar – deine gesammelten Wichtel-Tipps führen dich dorthin.'
+                    : '🏠 Mission 2 erfüllt: Die geheime Weihnachtswerkstatt ist entdeckt! Dort startet ab 22.12. das Finale der Zutaten-Jagd.'}
               </WorkshopGateNote>
             )}
           </>
@@ -1228,6 +1289,36 @@ const IngredientBadge = styled.span`
 const WorkshopGateNote = styled.p`
   margin: 0.85rem 0 0;
   font-size: 0.78rem;
-  color: #6b7280;
+  color: #4b5563;
   text-align: center;
+  line-height: 1.4;
+`;
+
+const MissionGuideStrip = styled.div`
+  margin-top: 0.75rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+
+  @media (max-width: 520px) {
+    grid-template-columns: 1fr;
+  }
+`;
+
+const MissionGuidePill = styled.div`
+  padding: 0.48rem 0.62rem;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #e5d5bc;
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
+  font-size: 0.74rem;
+  line-height: 1.32;
+  color: #4b5563;
+
+  strong {
+    color: #143326;
+    font-size: 0.77rem;
+  }
 `;
