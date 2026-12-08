@@ -240,6 +240,8 @@ foreach ([1, 3, 5] as $stationStageNum) {
     $stageDef = getChristmasStoryStageByNumber($stationStageNum);
     $st = $stageDef['secret_station'] ?? null;
     expectChristmasTrue(is_array($st), "Stage {$stationStageNum} defines a secret station");
+    expectChristmasResult((int)$st['min_zoom'], 3, "Station {$st['id']} uses min_zoom 3 for world-map discoverability");
+    expectChristmasTrue(!empty($st['extra_clue']), "Station {$st['id']} provides a progressive extra_clue");
     $distKm = approximateDistanceKm($workshopLat, $workshopLng, (float)$st['lat'], (float)$st['lng']);
     expectChristmasTrue($distKm > 2000.0, "Station {$st['id']} is at least 2000 km away from Rovaniemi ({$distKm} km)");
 }
@@ -288,5 +290,30 @@ expectChristmasResult(
     false,
     'Stage 6 rejects wrong ingredient order'
 );
+expectChristmasResult(
+    countChristmasStage6CorrectPositions(['polar_vanilla', 'glacier_milk', 'star_cinnamon', 'aurora_caramel', 'snow_mint']),
+    3,
+    'Stage 6 partial feedback counts 3 matching positions when first two swapped'
+);
+expectChristmasTrue(
+    strpos(getChristmasStage4FeedbackForWrongChoice(1), 'Lumi') !== false,
+    'Stage 4 wrong choice feedback references Lumi clue specifically'
+);
+
+// 11. Collected hints logbook deduplication & legacy migration
+$logbook = [];
+$logbook = appendChristmasCollectedHint($logbook, ['text' => 'Der Wichtel flitzt nach Westen.', 'strength' => 'direction'], 'quiz');
+expectChristmasResult(count($logbook), 0, 'Direction hints are excluded from workshop hint logbook');
+
+$logbook = appendChristmasCollectedHint($logbook, ['text' => 'Tipp in Finnland.', 'strength' => 'medium'], 'quiz');
+$logbook = appendChristmasCollectedHint($logbook, ['text' => 'Tipp in Finnland.', 'strength' => 'medium'], 'daily');
+$logbook = appendChristmasCollectedHint($logbook, ['text' => 'Am Polarkreis.', 'strength' => 'strong'], 'photo');
+expectChristmasResult(count($logbook), 2, 'Duplicate workshop hints are deduplicated in logbook');
+
+$migrated = resolveChristmasCollectedHintsFromRow([
+    'collected_hints_json' => null,
+    'last_hint_json' => json_encode(['text' => 'Alt-Tipp aus last_hint_json', 'strength' => 'soft']),
+]);
+expectChristmasResult(count($migrated), 1, 'Legacy last_hint_json seeds collected_hints automatically');
 
 echo "Christmas campaign PHP tests passed\n";

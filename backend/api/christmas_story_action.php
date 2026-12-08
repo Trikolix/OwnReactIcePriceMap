@@ -187,15 +187,19 @@ if ($action === 'submit_riddle') {
     if ($stageNumber === 2) {
         $answer = (string)($payload['answer'] ?? '');
         if (!evaluateChristmasStage2Codeword($answer)) {
-            $storyState['wrong_attempts']['stage_2'] = (int)($storyState['wrong_attempts']['stage_2'] ?? 0) + 1;
+            $attempts = (int)($storyState['wrong_attempts']['stage_2'] ?? 0) + 1;
+            $storyState['wrong_attempts']['stage_2'] = $attempts;
             persistChristmasStoryState($pdo, $userId, $storyStage, $storyState, false);
             $fresh = normalizeChristmasProgressRow($pdo, $userId, $config, false);
+            $helpHint = $attempts >= 2 && !empty($stageDef['help_hint_strong'])
+                ? $stageDef['help_hint'] . ' ' . $stageDef['help_hint_strong']
+                : $stageDef['help_hint'];
 
             echo json_encode([
                 'success' => false,
                 'phase' => $phase,
-                'message' => 'Das Gewürz-Codewort stimmt noch nicht ganz. Schau dir die Buchstaben noch einmal genau an!',
-                'help_hint' => $stageDef['help_hint'],
+                'message' => 'Noch nicht ganz das richtige Gewürz – schau dir den Wichtel-Tipp darunter an!',
+                'help_hint' => $helpHint,
                 'progress' => $fresh['progress'],
                 'rules' => $fresh['rules'],
             ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -231,7 +235,7 @@ if ($action === 'submit_riddle') {
             echo json_encode([
                 'success' => false,
                 'phase' => $phase,
-                'message' => 'Dieser Wichtel zieht den falschen Schlitten – prüfe die 4 Hinweise noch einmal Schritt für Schritt.',
+                'message' => getChristmasStage4FeedbackForWrongChoice($choiceIndex),
                 'progress' => $fresh['progress'],
                 'rules' => $fresh['rules'],
             ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -384,13 +388,18 @@ if ($action === 'unlock_finale') {
     $recipeOrder = is_array($payload['recipe_order'] ?? null) ? $payload['recipe_order'] : [];
     if (!evaluateChristmasStage6RecipeOrder($recipeOrder)) {
         $storyState['wrong_attempts']['stage_6'] = (int)($storyState['wrong_attempts']['stage_6'] ?? 0) + 1;
+        $correctPositions = countChristmasStage6CorrectPositions($recipeOrder);
         persistChristmasStoryState($pdo, $userId, $storyStage, $storyState, false);
         $fresh = normalizeChristmasProgressRow($pdo, $userId, $config, false);
 
         echo json_encode([
             'success' => false,
             'phase' => $phase,
-            'message' => 'Die Reihenfolge im Kessel stimmt noch nicht! Lies den 5-zeiligen Wichtel-Reim noch einmal Zeile für Zeile.',
+            'correct_positions' => $correctPositions,
+            'message' => sprintf(
+                'Fast! %d von 5 Zutaten sitzen schon genau an der richtigen Stelle im Kessel. Vergleiche noch einmal die 5 Zeilen des Wichtel-Reims!',
+                $correctPositions
+            ),
             'progress' => $fresh['progress'],
             'rules' => $fresh['rules'],
             'achievements' => [],

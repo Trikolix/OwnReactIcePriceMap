@@ -10,6 +10,7 @@ import { fetchChristmasCampaignProgress } from './christmasApi';
 import {
   getElfRepeatIntervalMs,
   getScreenEdgeBubbleText,
+  hasChristmasAttentionDot,
   isElfDismissed,
   markElfDismissed,
 } from './christmasElfHelpers';
@@ -28,11 +29,13 @@ export default function ScreenEdgeChristmasElf() {
 
   const [progressData, setProgressData] = useState(null);
   const [peeking, setPeeking] = useState(false);
+  const [dockHidden, setDockHidden] = useState(false);
   const [peekSide, setPeekSide] = useState('right');
   const [peekTopPct, setPeekTopPct] = useState(34);
   const [modalState, setModalState] = useState({
     open: false,
     source: 'screen_edge',
+    initialTab: null,
     mapContext: null,
     initialMessage: '',
   });
@@ -54,6 +57,8 @@ export default function ScreenEdgeChristmasElf() {
   }, [isActive, isLoggedIn]);
 
   useEffect(() => {
+    const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
+    setDockHidden(isElfDismissed(storage));
     loadProgress();
   }, [loadProgress]);
 
@@ -81,6 +86,7 @@ export default function ScreenEdgeChristmasElf() {
       setModalState({
         open: true,
         source: detail.source || 'screen_edge',
+        initialTab: detail.initialTab || null,
         mapContext: detail.mapContext || null,
         initialMessage: detail.initialMessage || '',
       });
@@ -94,17 +100,20 @@ export default function ScreenEdgeChristmasElf() {
     };
   }, [isActive, isLoggedIn, loadProgress, progressData]);
 
-  const story = progressData?.progress?.story || null;
-  const finaleCompleted = Boolean(progressData?.progress?.finale_completed);
+  const progress = progressData?.progress || null;
+  const story = progress?.story || null;
+  const finaleCompleted = Boolean(progress?.finale_completed);
+  const showAttentionDot = hasChristmasAttentionDot(progress, isLoggedIn);
 
   useEffect(() => {
-    if (!isActive || finaleCompleted || modalState.open) {
+    if (!isActive || finaleCompleted || modalState.open || dockHidden) {
       setPeeking(false);
       return undefined;
     }
 
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
     if (isElfDismissed(storage)) {
+      setDockHidden(true);
       return undefined;
     }
 
@@ -113,20 +122,23 @@ export default function ScreenEdgeChristmasElf() {
 
     const triggerPeek = () => {
       if (isElfDismissed(storage)) {
+        setDockHidden(true);
         return;
       }
-      setPeekSide((prev) => (prev === 'right' ? 'left' : 'right'));
-      setPeekTopPct(Math.round(28 + Math.random() * 24));
+      setPeekSide('right');
+      setPeekTopPct(34);
       setPeeking(true);
 
       hideTimeout = window.setTimeout(() => {
         setPeeking(false);
-      }, 22000);
+      }, 15000);
     };
 
-    const initialDelayMs = isLoggedIn ? 14000 : 18000;
+    const initialDelayMs = isLoggedIn ? 10000 : 16000;
     const initialTimer = window.setTimeout(() => {
-      triggerPeek();
+      if (showAttentionDot) {
+        triggerPeek();
+      }
       repeatTimer = window.setInterval(triggerPeek, getElfRepeatIntervalMs(story));
     }, initialDelayMs);
 
@@ -139,17 +151,22 @@ export default function ScreenEdgeChristmasElf() {
         window.clearInterval(repeatTimer);
       }
     };
-  }, [isActive, finaleCompleted, isLoggedIn, modalState.open, story]);
+  }, [isActive, finaleCompleted, isLoggedIn, modalState.open, dockHidden, showAttentionDot, story]);
 
   if (!isActive) {
     return null;
   }
 
-  const handleDismiss = (event) => {
+  const handleCollapseBubble = (event) => {
     event.stopPropagation();
+    setPeeking(false);
+  };
+
+  const handleHideDockTemporarily = () => {
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
     markElfDismissed(storage);
     setPeeking(false);
+    setDockHidden(true);
   };
 
   const handleElfClick = async () => {
@@ -160,51 +177,76 @@ export default function ScreenEdgeChristmasElf() {
     setModalState({
       open: true,
       source: 'screen_edge',
+      initialTab: null,
       mapContext: null,
       initialMessage: '',
     });
   };
 
-  const bubbleText = getScreenEdgeBubbleText(story, isLoggedIn);
+  const bubbleText = getScreenEdgeBubbleText(story, isLoggedIn, progress);
 
   return (
     <>
-      {peeking && typeof document !== 'undefined' && createPortal(
-        <PeekWrapper $side={peekSide} $topPct={peekTopPct}>
-          <BubbleButton type="button" onClick={handleElfClick}>
-            <span>{bubbleText}</span>
-          </BubbleButton>
-          <ElfDockRow $side={peekSide}>
-            <DismissBtn
-              type="button"
-              onClick={handleDismiss}
-              aria-label="Wichtel vorübergehend ausblenden"
-              title="Später wieder erinnern"
-            >
-              ×
-            </DismissBtn>
-            <ElfClickArea type="button" onClick={handleElfClick} aria-label="Weihnachtswichtel öffnen">
-              <PeekElfImg src={elfIconUrl} alt="Weihnachtswichtel" $side={peekSide} />
-            </ElfClickArea>
-          </ElfDockRow>
-        </PeekWrapper>,
+      {!dockHidden && !modalState.open && typeof document !== 'undefined' && createPortal(
+        peeking ? (
+          <PeekWrapper $side={peekSide} $topPct={peekTopPct}>
+            <BubbleButton type="button" onClick={handleElfClick}>
+              <span>{bubbleText}</span>
+            </BubbleButton>
+            <ElfDockRow $side={peekSide}>
+              <DismissBtn
+                type="button"
+                onClick={handleCollapseBubble}
+                aria-label="Sprechblase einklappen"
+                title="Zum kleinen Rand-Tab einklappen"
+              >
+                ×
+              </DismissBtn>
+              <ElfClickArea type="button" onClick={handleElfClick} aria-label="Weihnachts-Abenteuer öffnen">
+                <PeekElfImg src={elfIconUrl} alt="Weihnachtswichtel" $side={peekSide} />
+              </ElfClickArea>
+            </ElfDockRow>
+          </PeekWrapper>
+        ) : (
+          <MiniDockTab
+            type="button"
+            $topPct={peekTopPct}
+            onClick={handleElfClick}
+            aria-label="Weihnachts-Rätsel öffnen"
+            title="Weihnachts-Abenteuer & Wichtel-Tipps öffnen"
+          >
+            {showAttentionDot && <AttentionDot aria-hidden="true" />}
+            <MiniDockElfImg src={elfIconUrl} alt="" />
+          </MiniDockTab>
+        ),
         document.body
       )}
 
       <ChristmasRiddleModal
         open={modalState.open}
         source={modalState.source}
+        initialTab={modalState.initialTab}
         mapContext={modalState.mapContext}
         initialMessage={modalState.initialMessage}
-        progress={progressData?.progress || null}
+        progress={progress}
         isLoggedIn={isLoggedIn}
         onOpenLogin={() => setShowLoginModal(true)}
-        onClose={() => setModalState((prev) => ({ ...prev, open: false, initialMessage: '' }))}
+        onHideDock={handleHideDockTemporarily}
+        onClose={() => setModalState((prev) => ({ ...prev, open: false, initialTab: null, initialMessage: '' }))}
         onProgressUpdated={(data) => {
           setProgressData(data);
           dispatchProgressEvent({ data });
         }}
-        onNavigate={(path) => navigate(path)}
+        onNavigate={(path, searchTarget = null) => {
+          navigate(path);
+          if (searchTarget) {
+            window.setTimeout(() => {
+              window.dispatchEvent(new CustomEvent('seasonal:start-christmas-map-search', {
+                detail: { targetType: searchTarget },
+              }));
+            }, 120);
+          }
+        }}
       />
 
       {showLoginModal && <LoginModal setShowLoginModal={setShowLoginModal} />}
@@ -243,6 +285,61 @@ const gentleBob = keyframes`
   }
 `;
 
+const pulseDot = keyframes`
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7);
+  }
+  50% {
+    transform: scale(1.1);
+    box-shadow: 0 0 0 5px rgba(245, 158, 11, 0);
+  }
+`;
+
+const MiniDockTab = styled.button`
+  position: fixed;
+  top: ${({ $topPct }) => `${$topPct}%`};
+  right: 0;
+  z-index: 945;
+  width: 38px;
+  height: 48px;
+  padding: 4px 2px 4px 5px;
+  border: 1.5px solid #fde68a;
+  border-right: none;
+  border-radius: 14px 0 0 14px;
+  background: linear-gradient(135deg, #1b4332 0%, #143326 100%);
+  box-shadow: -3px 6px 16px rgba(15, 23, 42, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: width 0.16s ease, transform 0.16s ease;
+
+  &:hover {
+    width: 44px;
+  }
+`;
+
+const MiniDockElfImg = styled.img`
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  transform: scaleX(-1);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3));
+`;
+
+const AttentionDot = styled.span`
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #f59e0b;
+  border: 2px solid #ffffff;
+  animation: ${pulseDot} 2s infinite;
+`;
+
 const PeekWrapper = styled.div`
   position: fixed;
   top: ${({ $topPct }) => `${$topPct}%`};
@@ -252,7 +349,7 @@ const PeekWrapper = styled.div`
   flex-direction: column;
   align-items: ${({ $side }) => ($side === 'left' ? 'flex-start' : 'flex-end')};
   gap: 0.3rem;
-  animation: ${({ $side }) => ($side === 'left' ? slideInLeft : slideInRight)} 0.4s ease-out;
+  animation: ${({ $side }) => ($side === 'left' ? slideInLeft : slideInRight)} 0.38s ease-out;
   pointer-events: none;
 `;
 
@@ -263,8 +360,8 @@ const BubbleButton = styled.button`
   background: linear-gradient(180deg, #fffdf9 0%, #fef3c7 100%);
   color: #78350f;
   border-radius: 999px;
-  padding: 0.32rem 0.68rem;
-  font-size: 0.77rem;
+  padding: 0.34rem 0.72rem;
+  font-size: 0.78rem;
   font-weight: 800;
   box-shadow: 0 6px 16px rgba(15, 23, 42, 0.22);
   cursor: pointer;
@@ -288,8 +385,8 @@ const ElfClickArea = styled.button`
 `;
 
 const PeekElfImg = styled.img`
-  width: 68px;
-  height: 68px;
+  width: 66px;
+  height: 66px;
   object-fit: contain;
   display: block;
   transform: ${({ $side }) => ($side === 'left' ? 'rotate(8deg) translateX(-6px)' : 'scaleX(-1) rotate(8deg) translateX(-6px)')};

@@ -25,6 +25,7 @@ function ensureChristmasCampaignTables(PDO $pdo): void
             asked_quiz_ids_json LONGTEXT DEFAULT NULL,
             last_hint_claimed_on DATE DEFAULT NULL,
             last_hint_json LONGTEXT DEFAULT NULL,
+            collected_hints_json LONGTEXT DEFAULT NULL,
             completed_at DATETIME DEFAULT NULL,
             story_stage INT NOT NULL DEFAULT 0,
             story_state_json LONGTEXT DEFAULT NULL,
@@ -44,6 +45,7 @@ function ensureChristmasCampaignTables(PDO $pdo): void
     ensureTableColumn($pdo, 'christmas_elf_progress', 'asked_quiz_ids_json', 'LONGTEXT DEFAULT NULL');
     ensureTableColumn($pdo, 'christmas_elf_progress', 'last_hint_claimed_on', 'DATE DEFAULT NULL');
     ensureTableColumn($pdo, 'christmas_elf_progress', 'last_hint_json', 'LONGTEXT DEFAULT NULL');
+    ensureTableColumn($pdo, 'christmas_elf_progress', 'collected_hints_json', 'LONGTEXT DEFAULT NULL');
     ensureTableColumn($pdo, 'christmas_elf_progress', 'completed_at', 'DATETIME DEFAULT NULL');
     ensureTableColumn($pdo, 'christmas_elf_progress', 'story_stage', 'INT NOT NULL DEFAULT 0');
     ensureTableColumn($pdo, 'christmas_elf_progress', 'story_state_json', 'LONGTEXT DEFAULT NULL');
@@ -81,6 +83,7 @@ function createChristmasProgressRow(PDO $pdo, int $userId): array
         'asked_quiz_ids_json' => null,
         'last_hint_claimed_on' => null,
         'last_hint_json' => null,
+        'collected_hints_json' => null,
         'completed_at' => null,
         'story_stage' => 0,
         'story_state_json' => null,
@@ -554,15 +557,72 @@ function persistCurrentChristmasLocation(PDO $pdo, int $userId, array $location,
     ]);
 }
 
-function saveChristmasLastHint(PDO $pdo, int $userId, array $hint): void
+function appendChristmasCollectedHint(array $existingHints, array $newHint, string $source = 'quiz'): array
 {
+    $text = trim((string)($newHint['text'] ?? ''));
+    $strength = (string)($newHint['strength'] ?? $newHint['tone'] ?? 'soft');
+    if ($text === '' || $strength === 'direction' || $strength === 'success') {
+        return $existingHints;
+    }
+
+    $normalized = [];
+    foreach ($existingHints as $entry) {
+        if (!is_array($entry) || empty($entry['text'])) {
+            continue;
+        }
+        if (trim((string)$entry['text']) === $text) {
+            return $existingHints;
+        }
+        $normalized[] = [
+            'text' => trim((string)$entry['text']),
+            'strength' => (string)($entry['strength'] ?? 'soft'),
+            'source' => (string)($entry['source'] ?? 'quiz'),
+        ];
+    }
+
+    $normalized[] = [
+        'text' => $text,
+        'strength' => $strength,
+        'source' => $source,
+    ];
+
+    return array_slice($normalized, -12);
+}
+
+function resolveChristmasCollectedHintsFromRow(array $row): array
+{
+    $decoded = decodeJsonArray($row['collected_hints_json'] ?? null);
+    $list = [];
+    foreach ($decoded as $item) {
+        if (!is_array($item) || empty($item['text'])) {
+            continue;
+        }
+        $list = appendChristmasCollectedHint($list, $item, (string)($item['source'] ?? 'quiz'));
+    }
+
+    $lastHint = decodeStoredChristmasHint($row['last_hint_json'] ?? null);
+    if ($lastHint) {
+        $list = appendChristmasCollectedHint($list, $lastHint, 'quiz');
+    }
+
+    return $list;
+}
+
+function saveChristmasLastHint(PDO $pdo, int $userId, array $hint, string $source = 'quiz'): void
+{
+    $row = getChristmasProgressRow($pdo, $userId) ?? [];
+    $existing = resolveChristmasCollectedHintsFromRow($row);
+    $updatedHints = appendChristmasCollectedHint($existing, $hint, $source);
+
     $stmt = $pdo->prepare(
         "UPDATE christmas_elf_progress
-         SET last_hint_json = :last_hint_json
+         SET last_hint_json = :last_hint_json,
+             collected_hints_json = :collected_hints_json
          WHERE user_id = :user_id"
     );
     $stmt->execute([
         'last_hint_json' => encodeJsonValue($hint),
+        'collected_hints_json' => encodeJsonValue($updatedHints),
         'user_id' => $userId,
     ]);
 }
@@ -703,6 +763,7 @@ function normalizeChristmasProgressRow(
                  asked_quiz_ids_json = NULL,
                  last_hint_claimed_on = NULL,
                  last_hint_json = NULL,
+                 collected_hints_json = NULL,
                  completed_at = NULL,
                  story_stage = 0,
                  story_state_json = NULL,
@@ -775,6 +836,7 @@ function normalizeChristmasProgressRow(
         : null;
     $totalHints = getChristmasCollectedHintCountFromRow($row);
     $storedHint = decodeStoredChristmasHint($row['last_hint_json'] ?? null);
+    $collectedHints = resolveChristmasCollectedHintsFromRow($row);
     $hint = buildChristmasAmbientHint($currentTarget, $hopCount, $totalHints, $completed, $storedHint);
 
     $photoStatus = getChristmasPhotoChallengeStatus($pdo, $userId, $config);
@@ -826,6 +888,7 @@ function normalizeChristmasProgressRow(
             'current_quiz' => $currentQuiz,
             'daily_hint_available' => ($row['last_hint_claimed_on'] ?? null) !== $today,
             'hint' => $hint,
+            'collected_hints' => $collectedHints,
             'photo_challenge' => $photoStatus,
             'winter_activity' => $winterActivity,
             'advent_lights' => $adventLights,

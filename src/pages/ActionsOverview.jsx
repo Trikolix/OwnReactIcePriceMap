@@ -447,12 +447,12 @@ const ActionsOverviewModal = ({ open, onClose, isLoggedIn, onLogin, fullPage = f
     christmasCampaign?.status === CAMPAIGN_STATUS.ACTIVE && {
       id: 'christmas-campaign-2026',
       type: 'christmas',
-      title: 'Weihnachtsaktion 2026: Wichteljagd',
-      description: 'Verfolge den Weihnachtswichtel auf der Karte, tausche Foto-Challenge-Stimmen gegen Tipps und finde die Eis-Werkstatt in Lappland.',
+      title: 'Weihnachts-Abenteuer 2026: Zutaten & Werkstatt',
+      description: 'Sammle weltweit 5 geheime Eis-Zutaten über 6 Etappen, hole dir Wichtel-Tipps zur Weihnachtswerkstatt und sichere dir bis zu 2 Sonder-Awards.',
       statusLabel: 'Läuft',
       statusTone: 'active',
-      priority: 2,
-      ctaLabel: activeDetailPanel === 'christmas_2026' ? 'Schließen' : 'Wichteljagd öffnen',
+      priority: 1,
+      ctaLabel: activeDetailPanel === 'christmas_2026' ? 'Schließen' : 'Abenteuer öffnen',
       onClick: () => openDetailPanel('christmas_2026', { toggle: true }),
     },
   ].filter(Boolean).sort((left, right) => left.priority - right.priority);

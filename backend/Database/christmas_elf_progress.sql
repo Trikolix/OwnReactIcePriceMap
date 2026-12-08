@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS `christmas_elf_progress` (
   `asked_quiz_ids_json` longtext DEFAULT NULL,
   `last_hint_claimed_on` date DEFAULT NULL,
   `last_hint_json` longtext DEFAULT NULL,
+  `collected_hints_json` longtext DEFAULT NULL,
   `completed_at` datetime DEFAULT NULL,
   `story_stage` int NOT NULL DEFAULT '0',
   `story_state_json` longtext DEFAULT NULL,

@@ -2,7 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import styled from 'styled-components';
 import { Link, useNavigate } from 'react-router-dom';
 import { CAMPAIGN_STATUS } from './campaigns';
-import { formatUnlockDateLabel } from './christmasElfHelpers';
+import {
+  formatUnlockDateLabel,
+  getNextChristmasStepRecommendation,
+} from './christmasElfHelpers';
 import {
   claimChristmasDailyHint,
   claimChristmasPhotoVoteHint,
@@ -85,6 +88,8 @@ const ChristmasCampaignPanel = ({ campaign, isLoggedIn, onLogin, onClose, archiv
   const winterActivity = progress?.winter_activity || null;
   const story = progress?.story || null;
   const workshop = progress?.workshop || null;
+  const collectedHints = Array.isArray(progress?.collected_hints) ? progress.collected_hints : [];
+  const nextStep = useMemo(() => getNextChristmasStepRecommendation(progress), [progress]);
 
   const infoText = useMemo(() => {
     if (!progress) {
@@ -173,44 +178,44 @@ const ChristmasCampaignPanel = ({ campaign, isLoggedIn, onLogin, onClose, archiv
 
           {progress && (
             <>
-              <TwoMissionsBanner>
-                <strong>So funktioniert die Weihnachtsaktion 2026 (2 parallele Missionen)</strong>
-                <MissionExplainGrid>
-                  <MissionExplainItem>
-                    <strong>1. Weltweite Zutaten-Jagd (6 Etappen)</strong>
-                    <span>
-                      Sammle 5 geheime Eis-Zutaten über weltweite Karten-Stationen & Rätsel (Asien, Südamerika, Nordamerika) → Abschluss-Award Level 5.
-                    </span>
-                  </MissionExplainItem>
-                  <MissionExplainItem>
-                    <strong>2. Suche nach der Weihnachtswerkstatt</strong>
-                    <span>
-                      Löse Wichtel-Quizze & stimme bei Fotos ab, um Tipps zur geheimen Werkstatt am Polarkreis zu erhalten → Award Level 4 & Finale-Ort ab 22.12.
-                    </span>
-                  </MissionExplainItem>
-                </MissionExplainGrid>
-              </TwoMissionsBanner>
+              {nextStep && nextStep.actionType !== 'none' && campaign?.status === CAMPAIGN_STATUS.ACTIVE && (
+                <TwoMissionsBanner>
+                  <strong>🎯 Dein nächster Schritt ({nextStep.badge}): {nextStep.title}</strong>
+                  <p style={{ margin: '0.3rem 0 0', color: '#4b5563' }}>{nextStep.description}</p>
+                </TwoMissionsBanner>
+              )}
 
               <ProgressCard $done={progress.completed}>
                 <ProgressEyebrow>
-                  {progress.completed ? 'Mission 2 abgeschlossen' : 'Mission 2 · Suche nach der geheimen Weihnachtswerkstatt'}
+                  {progress.completed ? 'Mission 2 erfüllt · Secret Award Level 4' : '🏠 Mission 2 · Geheime Weihnachtswerkstatt (Award Level 4)'}
                 </ProgressEyebrow>
                 <ProgressHeadline>
                   {progress.completed
-                    ? 'Die Weihnachts-Eiswerkstatt wurde entdeckt'
-                    : `${trackedHops} Wichtelspuren verfolgt`}
+                    ? 'Weihnachts-Eiswerkstatt am Polarkreis entdeckt!'
+                    : workshop?.unlocked
+                      ? 'Werkstatt ist jetzt auf deiner Weltkarte sichtbar!'
+                      : `Werkstatt-Freischaltung: Etappe ${Math.min(1, story?.completed_stage ?? 0)}/1 · Tipps ${Math.min(3, totalHintsFound)}/3`}
                 </ProgressHeadline>
                 {infoText && <Lead>{infoText}</Lead>}
-                {progress.hint?.text && (
+                {collectedHints.length > 0 ? (
+                  <ActiveHintBox>
+                    <strong>📒 Deine gesammelten Werkstatt-Tipps ({collectedHints.length}):</strong>
+                    <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.1rem' }}>
+                      {[...collectedHints].slice(-3).reverse().map((entry, idx) => (
+                        <li key={idx}>{entry.text}</li>
+                      ))}
+                    </ul>
+                  </ActiveHintBox>
+                ) : progress.hint?.text ? (
                   <ActiveHintBox>
                     <strong>Werkstatt-Tipp:</strong> {progress.hint.text}
                   </ActiveHintBox>
-                )}
+                ) : null}
                 <ProgressMeta>
                   <span>Wichtel-Sprünge: {trackedHops}</span>
                   <span>Quiz gelöst: {Number(progress.quiz_correct_count || 0)}</span>
                   <span>Werkstatt-Tipps: {totalHintsFound}</span>
-                  <span>{progress.daily_hint_available ? 'Tageshinweis bereit' : 'Tageshinweis heute geholt'}</span>
+                  <span>{progress.daily_hint_available ? '🎁 Tages-Tipp bereit' : '✓ Tages-Tipp abgeholt'}</span>
                 </ProgressMeta>
                 {campaign?.status === CAMPAIGN_STATUS.ACTIVE && (
                   <HeroActionsRow>
@@ -219,12 +224,28 @@ const ChristmasCampaignPanel = ({ campaign, isLoggedIn, onLogin, onClose, archiv
                       onClick={() => {
                         onClose?.();
                         window.dispatchEvent(new CustomEvent('seasonal:open-christmas-riddle', {
-                          detail: { source: 'panel', data: state.data },
+                          detail: { source: 'panel', initialTab: 'ingredients', data: state.data },
                         }));
                       }}
                     >
-                      Zutaten-Rätsel öffnen
+                      🧪 Zutaten-Jagd & Quiz öffnen
                     </HeroActionBtn>
+                    {workshop?.unlocked && !progress.completed && (
+                      <HeroSecondaryBtn
+                        type="button"
+                        onClick={() => {
+                          onClose?.();
+                          navigate('/');
+                          window.setTimeout(() => {
+                            window.dispatchEvent(new CustomEvent('seasonal:start-christmas-map-search', {
+                              detail: { targetType: 'workshop' },
+                            }));
+                          }, 180);
+                        }}
+                      >
+                        🧭 Werkstatt mit Kompass suchen
+                      </HeroSecondaryBtn>
+                    )}
                     {!progress.finale_completed && (
                       <HeroSecondaryBtn
                         type="button"
@@ -239,22 +260,19 @@ const ChristmasCampaignPanel = ({ campaign, isLoggedIn, onLogin, onClose, archiv
                         Wichtel in meiner Nähe rufen
                       </HeroSecondaryBtn>
                     )}
-                    <MapCta to="/" onClick={onClose}>
-                      Auf der Karte suchen
-                    </MapCta>
                   </HeroActionsRow>
                 )}
               </ProgressCard>
 
               {story && (
                 <StorySection>
-                  <SubHeading>Mission 1 · Weltweite Zutaten-Jagd ({story.completed_stage}/{story.total_stages} Etappen)</SubHeading>
-                  <Lead style={{ marginTop: 0, fontSize: '0.9rem', color: '#4b5563' }}>
+                  <SubHeading>🧪 Mission 1 · Weltweite Zutaten-Jagd ({story.completed_stage}/{story.total_stages} Etappen · Finale-Award +250 EP)</SubHeading>
+                  <Lead style={{ marginTop: 0, fontSize: '0.89rem', color: '#4b5563' }}>
                     {story.finale_completed
                       ? 'Geschafft! Du hast alle 5 Geheimzutaten weltweit eingesammelt und die Weihnachts-Eismaschine am Polarkreis wieder gestartet.'
                       : story.active_stage
-                        ? `Aktive Etappe ${story.active_stage.stage_number}: ${story.active_stage.title}. Die Zutaten liegen weit verstreut auf verschiedenen Kontinenten – nicht direkt an der Werkstatt! Spätstarter holen vergangene Etappen nahtlos auf.`
-                        : `Stark! Etappe ${story.completed_stage + 1} der Zutaten-Jagd öffnet am ${formatUnlockDateLabel(story.next_unlock_at)}.`}
+                        ? `Aktive Etappe ${story.active_stage.stage_number}: ${story.active_stage.title}. Spätstarter holen vergangene Etappen ohne Wartezeit auf!`
+                        : `Etappe ${story.completed_stage + 1} öffnet am ${formatUnlockDateLabel(story.next_unlock_at)}.`}
                   </Lead>
                   <StoryStagesGrid>
                     {(story.stages_summary || []).map((stage) => (

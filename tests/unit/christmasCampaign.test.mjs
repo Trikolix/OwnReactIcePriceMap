@@ -8,7 +8,10 @@ import { buildNotificationDeeplink } from '../../src/utils/notificationRouting.j
 import {
   formatUnlockDateLabel,
   getElfRepeatIntervalMs,
+  getNextChristmasStepRecommendation,
   getScreenEdgeBubbleText,
+  getSearchCompassProximity,
+  hasChristmasAttentionDot,
   isElfDismissed,
   markElfDismissed,
 } from '../../src/features/seasonal/christmasElfHelpers.js';
@@ -97,16 +100,43 @@ test('notificationRouting resolves photo_challenge and engagement deeplinks', ()
   );
 });
 
-test('christmasElfHelpers format dates, bubbles, and dismiss cooldown cleanly', () => {
+test('christmasElfHelpers format dates, bubbles, compass proximity, next step, and dismiss cooldown cleanly', () => {
   assert.equal(formatUnlockDateLabel('2026-12-11 00:00:00'), '11.12.');
   assert.equal(getScreenEdgeBubbleText(null, false), 'Psst! Winterrätsel ❄️');
   assert.equal(getScreenEdgeBubbleText({ active_stage: { stage_number: 2 } }, true), 'Etappe 2 ist offen!');
   assert.equal(
     getScreenEdgeBubbleText({ active_secret_station: { badge: 'Eis-Spur 1' } }, true),
-    'Eis-Spur 1 wartet!'
+    'Eis-Spur 1 offen!'
   );
-  assert.equal(getElfRepeatIntervalMs({ has_open_action: true }), 125000);
-  assert.equal(getElfRepeatIntervalMs({ has_open_action: false }), 240000);
+  assert.equal(
+    getScreenEdgeBubbleText({ active_stage: { stage_number: 1 } }, true, { daily_hint_available: true, completed: false }),
+    '🎁 Gratis-Tipp bereit!'
+  );
+  assert.equal(getElfRepeatIntervalMs({ has_open_action: true }), 140000);
+  assert.equal(getElfRepeatIntervalMs({ has_open_action: false }), 260000);
+
+  assert.equal(getSearchCompassProximity(6000, 3, 3).level, 'freezing');
+  assert.equal(getSearchCompassProximity(2500, 3, 3).level, 'cool');
+  assert.equal(getSearchCompassProximity(700, 3, 3).level, 'warm');
+  assert.equal(getSearchCompassProximity(120, 2, 3).level, 'hot_zoom');
+  assert.equal(getSearchCompassProximity(120, 4, 3).level, 'hot');
+
+  assert.equal(hasChristmasAttentionDot({ finale_completed: true }, true), false);
+  assert.equal(hasChristmasAttentionDot({ daily_hint_available: true }, true), true);
+
+  const recDaily = getNextChristmasStepRecommendation({
+    daily_hint_available: true,
+    completed: false,
+    story: { completed_stage: 0 },
+  });
+  assert.equal(recDaily?.actionType, 'claim_daily_hint');
+
+  const recStation = getNextChristmasStepRecommendation({
+    daily_hint_available: false,
+    completed: false,
+    story: { active_secret_station: { badge: 'Zutat 1' } },
+  });
+  assert.equal(recStation?.actionType, 'search_station_map');
 
   const mem = new Map();
   const storage = {

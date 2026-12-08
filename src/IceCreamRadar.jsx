@@ -306,7 +306,10 @@ const createChristmasClusterIcon = (elfTargetShopId = null) => (cluster) => {
     (marker) => Number(marker.options?.shopId) === Number(elfTargetShopId)
   );
   const clusterElfHtml = showClusterElf
-    ? `<img src="/assets/christmas_elf.png" alt="" aria-hidden="true" style="position:absolute; top:${Math.round(size * -0.4)}px; left:50%; transform:translateX(-50%) rotate(-4deg); width:${Math.round(size * 0.78)}px; height:auto; z-index:0; pointer-events:none; filter:drop-shadow(0 6px 12px rgba(0,0,0,0.28));" />`
+    ? `
+      <div style="position:absolute; top:${Math.round(size * -0.44)}px; left:50%; transform:translateX(-50%); width:${Math.round(size * 0.86)}px; height:${Math.round(size * 0.86)}px; border-radius:50%; background:radial-gradient(circle, rgba(254,240,138,0.75) 0%, rgba(254,240,138,0) 72%); z-index:4; pointer-events:none;"></div>
+      <img src="/assets/christmas_elf.png" alt="" aria-hidden="true" title="Weihnachtswichtel antippen" class="cluster-elf--encounter" data-elf-shop-id="${Number(elfTargetShopId)}" style="position:absolute; top:${Math.round(size * -0.42)}px; left:50%; transform:translateX(-50%) rotate(-4deg); width:${Math.round(size * 0.8)}px; height:auto; padding:5px; box-sizing:content-box; z-index:5; pointer-events:auto; cursor:pointer; filter:drop-shadow(0 0 8px rgba(250,204,21,0.8)) drop-shadow(0 6px 12px rgba(0,0,0,0.3));" />
+    `
     : '';
   const palettes = [
     CHRISTMAS_CLUSTER_PALETTES[paletteOffset],
@@ -382,7 +385,10 @@ const createDefaultClusterIcon = (elfTargetShopId = null) => (cluster) => {
     (marker) => Number(marker.options?.shopId) === Number(elfTargetShopId)
   );
   const clusterElfHtml = showClusterElf
-    ? `<img src="/assets/christmas_elf.png" alt="" aria-hidden="true" style="position:absolute; top:${Math.round(size * -0.42)}px; left:50%; transform:translateX(-50%) rotate(-4deg); width:${Math.round(size * 0.8)}px; height:auto; z-index:0; pointer-events:none; filter:drop-shadow(0 6px 12px rgba(0,0,0,0.28));" />`
+    ? `
+      <div style="position:absolute; top:${Math.round(size * -0.46)}px; left:50%; transform:translateX(-50%); width:${Math.round(size * 0.88)}px; height:${Math.round(size * 0.88)}px; border-radius:50%; background:radial-gradient(circle, rgba(254,240,138,0.75) 0%, rgba(254,240,138,0) 72%); z-index:4; pointer-events:none;"></div>
+      <img src="/assets/christmas_elf.png" alt="" aria-hidden="true" title="Weihnachtswichtel antippen" class="cluster-elf--encounter" data-elf-shop-id="${Number(elfTargetShopId)}" style="position:absolute; top:${Math.round(size * -0.44)}px; left:50%; transform:translateX(-50%) rotate(-4deg); width:${Math.round(size * 0.82)}px; height:auto; padding:5px; box-sizing:content-box; z-index:5; pointer-events:auto; cursor:pointer; filter:drop-shadow(0 0 8px rgba(250,204,21,0.8)) drop-shadow(0 6px 12px rgba(0,0,0,0.3));" />
+    `
     : '';
   const accentColor = summary.teamChallenges
     ? '#087f8c'
@@ -941,6 +947,7 @@ const IceCreamRadar = () => {
   });
   const [christmasEncounterState, setChristmasEncounterState] = useState({
     elfShopId: null,
+    elfClusterShopId: null,
     elfVisible: false,
     currentTarget: null,
     workshop: null,
@@ -948,6 +955,29 @@ const IceCreamRadar = () => {
     loading: false,
     error: null,
   });
+
+  useEffect(() => {
+    const handleClusterElfCapture = (event) => {
+      const elfEl = event.target?.closest?.('.cluster-elf--encounter');
+      if (!elfEl) {
+        return;
+      }
+      const targetShopId = Number(elfEl.getAttribute('data-elf-shop-id'));
+      if (!targetShopId) {
+        return;
+      }
+      event.stopPropagation();
+      event.preventDefault();
+      window.dispatchEvent(new CustomEvent('seasonal:christmas-elf-click', {
+        detail: { shopId: targetShopId, fromCluster: true },
+      }));
+    };
+
+    document.addEventListener('click', handleClusterElfCapture, true);
+    return () => {
+      document.removeEventListener('click', handleClusterElfCapture, true);
+    };
+  }, []);
   const [discoveryResults, setDiscoveryResults] = useState([]);
   const [discoveryMeta, setDiscoveryMeta] = useState(() => ({ ...DEFAULT_DISCOVERY_META }));
   const [discoveryMessage, setDiscoveryMessage] = useState('');
@@ -2276,11 +2306,14 @@ const IceCreamRadar = () => {
   const tourDeGlaceMapVisible = tourDeGlaceActive;
   const tourDeGlaceFemmeMapVisible = tourDeGlaceFemmeActive;
   const seasonalMarkerVariant = easterMapVisible ? 'easter' : christmasModeVisible ? 'christmas' : null;
+  const activeClusterElfShopId = currentZoom >= 7
+    ? (christmasEncounterState.elfClusterShopId ?? christmasEncounterState.elfShopId ?? null)
+    : null;
   const clusterIconCreateFunction = seasonalMarkerVariant === 'easter'
     ? createEasterClusterIcon(easterEncounterState.bunnyShopId ?? null)
     : seasonalMarkerVariant === 'christmas'
-      ? createChristmasClusterIcon(christmasEncounterState.elfShopId ?? null)
-      : createDefaultClusterIcon(christmasEncounterVisible ? (christmasEncounterState.elfShopId ?? null) : null);
+      ? createChristmasClusterIcon(activeClusterElfShopId)
+      : createDefaultClusterIcon(christmasEncounterVisible ? activeClusterElfShopId : null);
   const seoKeywords = [
     'Ice-App',
     'Eispreise Deutschland',
@@ -2588,7 +2621,7 @@ const IceCreamRadar = () => {
           />
           {clustering ? ( // show the clustered
             <MarkerClusterGroup
-              key={`${seasonalMarkerVariant ? `cluster-${seasonalMarkerVariant}` : 'cluster-default'}-${easterEncounterState.bunnyShopId ?? 'none'}-${christmasEncounterState.elfShopId ?? 'none'}-${placeTypeQueryString}`}
+              key={`${seasonalMarkerVariant ? `cluster-${seasonalMarkerVariant}` : 'cluster-default'}-${easterEncounterState.bunnyShopId ?? 'none'}-${activeClusterElfShopId ?? 'none'}-${placeTypeQueryString}`}
               maxClusterRadius={25}
               iconCreateFunction={clusterIconCreateFunction}
             >

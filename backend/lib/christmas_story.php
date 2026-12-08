@@ -26,8 +26,9 @@ function getChristmasStoryStages(): array
                 'badge' => 'Zutat 1 · Eis-Spur',
                 'lat' => 43.0618,
                 'lng' => 141.3545,
-                'min_zoom' => 4,
-                'clue' => 'Der Wintersturm hat die erste Geheimzutat bis nach Ostasien geweht: Suche auf der nördlichsten Hauptinsel Japans (Hokkaidō) in der berühmten Schneefestival-Stadt Sapporo!',
+                'min_zoom' => 3,
+                'clue' => 'Der Wintersturm wehte die erste Zutat weit nach Ostasien auf die nördlichste Hauptinsel Japans – in eine Millionenstadt, in der jeden Februar haushohe Figuren aus Eis und Schnee entstehen.',
+                'extra_clue' => 'Direkter Tipp: Suche auf Hokkaidō (Nordjapan) rund um die Stadt Sapporo!',
             ],
         ],
         [
@@ -41,6 +42,7 @@ function getChristmasStoryStages(): array
             'scrambled' => 'T E S N I R N A S',
             'accepted_answers' => ['sternanis', 'stern-anis'],
             'help_hint' => 'Es beginnt mit S, hat die Form eines Sterns und duftet nach Weihnachten.',
+            'help_hint_strong' => 'Noch ein Stupser: Die ersten fünf Buchstaben lauten S-T-E-R-N …',
             'ingredient' => [
                 'id' => 'star_cinnamon',
                 'name' => 'Sternanis-Zimt',
@@ -69,8 +71,9 @@ function getChristmasStoryStages(): array
                 'badge' => 'Zutat 3 · Eis-Spur',
                 'lat' => -50.3379,
                 'lng' => -72.2648,
-                'min_zoom' => 4,
-                'clue' => 'Die Gletschermilch wurde bis nach Südamerika verweht: Zoome ganz in den Süden Argentiniens nach Patagonien – nahe El Calafate am Perito-Moreno-Gletscher!',
+                'min_zoom' => 3,
+                'clue' => 'Die Gletschermilch landete auf der Südhalbkugel ganz im Süden Südamerikas – dort, wo eine berühmte türkisblaue Gletscherzunge in einen patagonischen See kalbt.',
+                'extra_clue' => 'Direkter Tipp: Suche im Süden Argentiniens (Patagonien) nahe El Calafate am Perito-Moreno-Gletscher!',
             ],
         ],
         [
@@ -118,8 +121,9 @@ function getChristmasStoryStages(): array
                 'badge' => 'Zutat 5 · Eis-Spur',
                 'lat' => 61.2181,
                 'lng' => -149.9003,
-                'min_zoom' => 4,
-                'clue' => 'Zoome ganz in den Nordwesten Nordamerikas nach Alaska – direkt bei Anchorage wartet die fünfte Geheimzutat auf dich!',
+                'min_zoom' => 3,
+                'clue' => 'Die fünfte Zutat liegt an einer Meeresbucht im äußersten Nordwesten Nordamerikas – in der größten Stadt dieses eisigen US-Bundesstaats.',
+                'extra_clue' => 'Direkter Tipp: Zoome in den Nordwesten Nordamerikas nach Alaska direkt auf Anchorage!',
             ],
         ],
         [
@@ -224,11 +228,15 @@ function sanitizeChristmasStageForClient(array $stage, array $storyState, array 
         $base['station_unlocked'] = $stationUnlocked;
         if ($stationUnlocked && !empty($stage['secret_station']['clue'])) {
             $base['station_clue'] = (string)$stage['secret_station']['clue'];
+            $base['station_extra_clue'] = (string)($stage['secret_station']['extra_clue'] ?? '');
         }
     } elseif ($number === 2) {
         $base['prompt'] = (string)$stage['prompt'];
         $base['scrambled'] = (string)$stage['scrambled'];
-        if (!empty($storyState['wrong_attempts']['stage_2'])) {
+        $attempts2 = (int)($storyState['wrong_attempts']['stage_2'] ?? 0);
+        if ($attempts2 >= 2 && !empty($stage['help_hint_strong'])) {
+            $base['help_hint'] = (string)$stage['help_hint'] . ' ' . (string)$stage['help_hint_strong'];
+        } elseif ($attempts2 >= 1) {
             $base['help_hint'] = (string)$stage['help_hint'];
         }
     } elseif ($number === 3) {
@@ -249,6 +257,7 @@ function sanitizeChristmasStageForClient(array $stage, array $storyState, array 
         $base['station_unlocked'] = $stationUnlocked;
         if ($stationUnlocked && !empty($stage['secret_station']['clue'])) {
             $base['station_clue'] = (string)$stage['secret_station']['clue'];
+            $base['station_extra_clue'] = (string)($stage['secret_station']['extra_clue'] ?? '');
         }
     } elseif ($number === 4) {
         $base['prompt'] = (string)$stage['prompt'];
@@ -262,6 +271,7 @@ function sanitizeChristmasStageForClient(array $stage, array $storyState, array 
         $base['station_unlocked'] = $riddleSolved;
         if ($riddleSolved && !empty($stage['secret_station']['clue'])) {
             $base['station_clue'] = (string)$stage['secret_station']['clue'];
+            $base['station_extra_clue'] = (string)($stage['secret_station']['extra_clue'] ?? '');
         }
     } elseif ($number === 6) {
         $base['rhyme'] = array_values($stage['rhyme'] ?? []);
@@ -367,6 +377,37 @@ function evaluateChristmasStage4Logic(int $choiceIndex): bool
 function evaluateChristmasStage5Choice(int $choiceIndex): bool
 {
     return $choiceIndex === 1;
+}
+
+function countChristmasStage6CorrectPositions(array $ingredientIds): int
+{
+    $stage6 = getChristmasStoryStageByNumber(6);
+    $expected = $stage6['expected_order'] ?? ['glacier_milk', 'polar_vanilla', 'star_cinnamon', 'aurora_caramel', 'snow_mint'];
+    $normalized = array_values(array_map('strval', $ingredientIds));
+    $matches = 0;
+
+    foreach ($expected as $index => $expectedId) {
+        if (($normalized[$index] ?? null) === $expectedId) {
+            $matches++;
+        }
+    }
+
+    return $matches;
+}
+
+function getChristmasStage4FeedbackForWrongChoice(int $choiceIndex): string
+{
+    if ($choiceIndex === 0) {
+        return 'Hinweis 2 schließt Fiete aus: Fiete hat weder den roten noch den goldenen Schlitten – das Karamell liegt aber im goldenen Schlitten!';
+    }
+    if ($choiceIndex === 1) {
+        return 'Hinweis 1 schließt Lumi aus: Lumi fährt den blauen Schlitten mit Bratapfel – gesucht ist der goldene Schlitten!';
+    }
+    if ($choiceIndex === 3) {
+        return 'Hinweis 4 schließt Tilda aus: Tilda lenkt den roten Schlitten mit Spekulatius – gesucht ist der goldene Schlitten!';
+    }
+
+    return 'Prüfe die 4 Hinweise noch einmal Schritt für Schritt – wer bleibt für den goldenen Schlitten übrig?';
 }
 
 function evaluateChristmasStage6RecipeOrder(array $ingredientIds): bool

@@ -170,7 +170,7 @@ const ShopMarker = ({
       style="${bunnyStyle}"
     />
   ` : "";
-  const elfStyle = `position:absolute; top:-28px; ${bunnyOnLeft ? "left:-10px; transform:rotate(-4deg);" : "right:-10px; transform:scaleX(-1) rotate(4deg);"} width:${isFocused ? 58 : 54}px; height:auto; z-index:2; pointer-events:auto; cursor:pointer; filter:drop-shadow(0 0 9px rgba(250, 204, 21, 0.8)) drop-shadow(0 7px 14px rgba(0,0,0,0.34));`;
+  const elfStyle = `position:absolute; top:-32px; ${bunnyOnLeft ? "left:-14px; transform:rotate(-4deg);" : "right:-14px; transform:scaleX(-1) rotate(4deg);"} width:${isFocused ? 58 : 54}px; height:auto; padding:6px; box-sizing:content-box; z-index:4; pointer-events:auto; cursor:pointer; filter:drop-shadow(0 0 9px rgba(250, 204, 21, 0.85)) drop-shadow(0 7px 14px rgba(0,0,0,0.34));`;
   const elfGlowStyle = `position:absolute; top:-30px; ${bunnyOnLeft ? "left:-12px;" : "right:-12px;"} width:${isFocused ? 60 : 56}px; height:${isFocused ? 60 : 56}px; border-radius:50%; background:radial-gradient(circle, rgba(254, 240, 138, 0.72) 0%, rgba(254, 240, 138, 0) 72%); z-index:1; pointer-events:none;`;
   const elfHtml = encounterElf ? `
     <div style="${elfGlowStyle}" aria-hidden="true"></div>

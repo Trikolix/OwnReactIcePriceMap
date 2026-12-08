@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import styled from 'styled-components';
 import L from 'leaflet';
 import { Marker, Popup, useMap, useMapEvents } from 'react-leaflet';
 import SystemModal from '../../components/SystemModal';
@@ -8,6 +10,7 @@ import {
   fetchChristmasCampaignProgress,
   submitChristmasStoryAction,
 } from './christmasApi';
+import { getSearchCompassProximity } from './christmasElfHelpers';
 
 const EMPTY_WORKSHOP_STATE = {
   unlocked: false,
@@ -37,13 +40,13 @@ const workshopIcon = L.divIcon({
 const createSecretStationIcon = (badgeLabel = 'Eis-Spur') => L.divIcon({
   className: 'christmas-secret-station-marker',
   html: `
-    <div style="position:relative; width:96px; height:64px; display:flex; flex-direction:column; align-items:center; justify-content:center;">
-      <div style="width:42px; height:42px; border-radius:50%; background:radial-gradient(circle at 32% 28%, #e0f2fe 0%, #0284c7 60%, #1e3a8a 100%); border:2.5px solid #fef3c7; box-shadow:0 0 18px rgba(56, 189, 248, 0.72), 0 6px 14px rgba(15, 23, 42, 0.35); display:flex; align-items:center; justify-content:center; font-size:20px;">❄️</div>
+    <div style="position:relative; width:104px; height:68px; display:flex; flex-direction:column; align-items:center; justify-content:center;">
+      <div style="width:44px; height:44px; border-radius:50%; background:radial-gradient(circle at 32% 28%, #e0f2fe 0%, #0284c7 60%, #1e3a8a 100%); border:2.5px solid #fef3c7; box-shadow:0 0 20px rgba(56, 189, 248, 0.85), 0 6px 14px rgba(15, 23, 42, 0.35); display:flex; align-items:center; justify-content:center; font-size:21px;">❄️</div>
       <div style="margin-top:3px; padding:2px 8px; border-radius:999px; background:#0f172a; border:1.5px solid #fde68a; color:#fef3c7; font-size:10px; font-weight:800; white-space:nowrap; box-shadow:0 3px 10px rgba(0,0,0,0.28);">${String(badgeLabel)}</div>
     </div>
   `,
-  iconSize: [96, 64],
-  iconAnchor: [48, 32],
+  iconSize: [104, 68],
+  iconAnchor: [52, 34],
   popupAnchor: [0, -28],
 });
 
@@ -158,6 +161,8 @@ const ChristmasMapEncounter = ({
   const [viewTick, setViewTick] = useState(0);
   const [state, setState] = useState(EMPTY_STATE);
   const [dialog, setDialog] = useState({ open: false, title: '', message: '' });
+  const [searchHudMode, setSearchHudMode] = useState(null);
+  const [dismissedHudKey, setDismissedHudKey] = useState(null);
   const lastAutoSyncAtRef = useRef(0);
 
   useMapEvents({
@@ -230,6 +235,12 @@ const ChristmasMapEncounter = ({
       loadProgress(true, { relocateIfFar: true });
     };
 
+    const handleStartMapSearch = (event) => {
+      const targetType = event.detail?.targetType || 'station';
+      setSearchHudMode(targetType);
+      setDismissedHudKey(null);
+    };
+
     const handleRelocateRequest = async () => {
       if (!enabled || !isLoggedIn) {
         return;
@@ -259,9 +270,11 @@ const ChristmasMapEncounter = ({
     };
 
     window.addEventListener('seasonal:christmas-progress-updated', handleUpdate);
+    window.addEventListener('seasonal:start-christmas-map-search', handleStartMapSearch);
     window.addEventListener('seasonal:relocate-christmas-elf', handleRelocateRequest);
     return () => {
       window.removeEventListener('seasonal:christmas-progress-updated', handleUpdate);
+      window.removeEventListener('seasonal:start-christmas-map-search', handleStartMapSearch);
       window.removeEventListener('seasonal:relocate-christmas-elf', handleRelocateRequest);
     };
   }, [enabled, isLoggedIn, loadProgress, map, shops]);
@@ -270,6 +283,18 @@ const ChristmasMapEncounter = ({
     || state.data?.progress?.workshop
     || EMPTY_WORKSHOP_STATE;
   const activeSecretStation = state.data?.progress?.active_secret_station || null;
+  const workshopCompleted = Boolean(state.data?.progress?.completed);
+
+  const workshopHasCoordinates = Boolean(
+    workshop?.unlocked
+    && Number.isFinite(Number(workshop.lat))
+    && Number.isFinite(Number(workshop.lng))
+  );
+  const stationHasCoordinates = Boolean(
+    activeSecretStation
+    && Number.isFinite(Number(activeSecretStation.lat))
+    && Number.isFinite(Number(activeSecretStation.lng))
+  );
 
   const elfVisible = useMemo(() => {
     if (!enabled || !visible || !isLoggedIn || finaleCompleted || !currentTarget || currentZoom < elfMinZoom) {
@@ -279,21 +304,28 @@ const ChristmasMapEncounter = ({
     return map.getBounds().contains([Number(currentTarget.lat), Number(currentTarget.lng)]);
   }, [enabled, visible, isLoggedIn, finaleCompleted, currentTarget, currentZoom, elfMinZoom, map, viewTick]);
 
+  // Note: elfClusterShopId stays populated whenever currentTarget exists (even at lower zoom)
+  // so cluster markers can show & handle clicks on the peeking elf cleanly!
   useEffect(() => {
     if (!onStateChange) {
       return;
     }
 
+    const activeTargetShopId = enabled && visible && isLoggedIn && !finaleCompleted && currentTarget
+      ? Number(currentTarget.shop_id)
+      : null;
+
     onStateChange({
-      elfShopId: elfVisible ? Number(currentTarget?.shop_id) : null,
+      elfShopId: elfVisible ? activeTargetShopId : null,
+      elfClusterShopId: activeTargetShopId,
       elfVisible,
       currentTarget,
       workshop,
-      completed: Boolean(state.data?.progress?.completed),
+      completed: workshopCompleted,
       loading: state.loading,
       error: state.error,
     });
-  }, [elfVisible, currentTarget, onStateChange, state.data?.progress?.completed, state.error, state.loading, workshop]);
+  }, [enabled, visible, isLoggedIn, finaleCompleted, elfVisible, currentTarget, onStateChange, workshopCompleted, state.error, state.loading, workshop]);
 
   useEffect(() => () => {
     if (!onStateChange) {
@@ -302,6 +334,7 @@ const ChristmasMapEncounter = ({
 
     onStateChange({
       elfShopId: null,
+      elfClusterShopId: null,
       elfVisible: false,
       currentTarget: null,
       workshop: EMPTY_WORKSHOP_STATE,
@@ -327,6 +360,7 @@ const ChristmasMapEncounter = ({
 
     dispatchOpenRiddleEvent({
       source: 'map_elf',
+      initialTab: 'workshop',
       data: state.data,
       mapContext: createMapContext(map, shops, { relocateIfFar: true }),
     });
@@ -335,7 +369,11 @@ const ChristmasMapEncounter = ({
   useEffect(() => {
     const handleElfClick = (event) => {
       const clickedShopId = Number(event.detail?.shopId);
-      if (!clickedShopId || !elfVisible || !currentTarget) {
+      const fromCluster = Boolean(event.detail?.fromCluster);
+      if (!clickedShopId || !currentTarget || finaleCompleted) {
+        return;
+      }
+      if (!fromCluster && !elfVisible) {
         return;
       }
       if (clickedShopId !== Number(currentTarget.shop_id)) {
@@ -349,7 +387,7 @@ const ChristmasMapEncounter = ({
     return () => {
       window.removeEventListener('seasonal:christmas-elf-click', handleElfClick);
     };
-  }, [elfVisible, currentTarget, handleElfTrigger]);
+  }, [elfVisible, currentTarget, finaleCompleted, handleElfTrigger]);
 
   const handleWorkshopClick = useCallback(async () => {
     if (!isLoggedIn) {
@@ -360,6 +398,7 @@ const ChristmasMapEncounter = ({
     if (state.data?.progress?.completed) {
       dispatchOpenRiddleEvent({
         source: 'workshop',
+        initialTab: 'ingredients',
         data: state.data,
       });
       return;
@@ -375,9 +414,12 @@ const ChristmasMapEncounter = ({
         window.dispatchEvent(new CustomEvent('new-awards', { detail: data.achievements }));
       }
 
+      setSearchHudMode(null);
+
       if (data?.progress?.story?.active_stage?.stage_number === 6) {
         dispatchOpenRiddleEvent({
           source: 'workshop',
+          initialTab: 'ingredients',
           data,
           initialMessage: data?.message || 'Willkommen in der Weihnachts-Eiswerkstatt!',
         });
@@ -410,39 +452,144 @@ const ChristmasMapEncounter = ({
         dispatchProgressEvent({ data });
       }
 
+      setSearchHudMode(null);
       dispatchOpenRiddleEvent({
         source: 'station_found',
+        initialTab: 'ingredients',
         data,
-        initialMessage: data?.message || 'Geheime Station entdeckt!',
+        initialMessage: data?.message || 'Weltweite Zutaten-Station entdeckt!',
       });
     } catch (error) {
-      openDialog('Eis-Spur nicht aktiv', error.message || 'Diese Karten-Station konnte gerade nicht eingesammelt werden.');
+      openDialog('Zutaten-Spur nicht aktiv', error.message || 'Diese Karten-Station konnte gerade nicht eingesammelt werden.');
     }
   }, [activeSecretStation?.id, isLoggedIn, openDialog, setShowLoginModal]);
+
+  const compassTarget = useMemo(() => {
+    if (!isLoggedIn || finaleCompleted) {
+      return null;
+    }
+    const wantsWorkshop = searchHudMode === 'workshop' && workshopHasCoordinates && !workshopCompleted;
+    if (wantsWorkshop) {
+      return {
+        key: 'workshop_hunt',
+        type: 'workshop',
+        title: '🏠 Geheime Weihnachtswerkstatt gesucht',
+        subtitle: 'Nutze deine gesammelten Wichtel-Tipps im Notizbuch (Nordeuropa)',
+        lat: Number(workshop.lat),
+        lng: Number(workshop.lng),
+        minZoom: workshopMinZoom,
+        tab: 'workshop',
+      };
+    }
+    if (stationHasCoordinates) {
+      return {
+        key: `station_${activeSecretStation.id}`,
+        type: 'station',
+        title: `🧪 ${activeSecretStation.badge || 'Zutaten-Station'} aktiv`,
+        subtitle: state.data?.progress?.story?.active_stage?.station_clue || 'Suche den blauen Eiskristall-Marker auf der Weltkarte',
+        lat: Number(activeSecretStation.lat),
+        lng: Number(activeSecretStation.lng),
+        minZoom: Number(activeSecretStation.min_zoom ?? 3),
+        tab: 'ingredients',
+      };
+    }
+    if (searchHudMode === 'workshop' || (workshopHasCoordinates && !workshopCompleted && searchHudMode !== null)) {
+      return {
+        key: 'workshop_hunt',
+        type: 'workshop',
+        title: '🏠 Geheime Weihnachtswerkstatt sichtbar',
+        subtitle: 'Kombiniere deine Werkstatt-Tipps und zoome an den Polarkreis',
+        lat: Number(workshop.lat),
+        lng: Number(workshop.lng),
+        minZoom: workshopMinZoom,
+        tab: 'workshop',
+      };
+    }
+    return null;
+  }, [
+    isLoggedIn,
+    finaleCompleted,
+    searchHudMode,
+    workshopHasCoordinates,
+    workshopCompleted,
+    workshop?.lat,
+    workshop?.lng,
+    workshopMinZoom,
+    stationHasCoordinates,
+    activeSecretStation,
+    state.data?.progress?.story?.active_stage?.station_clue,
+  ]);
+
+  const compassProximity = useMemo(() => {
+    if (!compassTarget || !map) {
+      return null;
+    }
+    const center = map.getCenter();
+    const dist = distanceInKm(center.lat, center.lng, compassTarget.lat, compassTarget.lng);
+    return getSearchCompassProximity(dist, currentZoom, compassTarget.minZoom);
+  }, [compassTarget, map, currentZoom, viewTick]);
 
   if (!enabled || !visible) {
     return null;
   }
 
-  const workshopHasCoordinates = Boolean(
-    workshop?.unlocked
-    && Number.isFinite(Number(workshop.lat))
-    && Number.isFinite(Number(workshop.lng))
-  );
   const workshopVisible = workshopHasCoordinates && currentZoom >= workshopMinZoom;
-  const stationHasCoordinates = Boolean(
-    activeSecretStation
-    && Number.isFinite(Number(activeSecretStation.lat))
-    && Number.isFinite(Number(activeSecretStation.lng))
-  );
-  const stationVisible = stationHasCoordinates && currentZoom >= Number(activeSecretStation.min_zoom ?? 5);
-  const stationIcon = useMemo(
-    () => (activeSecretStation ? createSecretStationIcon(activeSecretStation.badge) : null),
-    [activeSecretStation]
-  );
+  const stationVisible = stationHasCoordinates && currentZoom >= Number(activeSecretStation.min_zoom ?? 3);
+  const stationIcon = activeSecretStation ? createSecretStationIcon(activeSecretStation.badge) : null;
+  const showCompassHud = Boolean(compassTarget && dismissedHudKey !== compassTarget.key);
+
+  const handleFlyToRegionHint = () => {
+    if (!compassTarget || compassTarget.type !== 'station' || !map) {
+      return;
+    }
+    // Fly to macro continent view at zoom 3 with a slight offset so the user still spots and taps the crystal themselves
+    map.flyTo([compassTarget.lat + 3.2, compassTarget.lng - 4.5], Math.max(3, compassTarget.minZoom), {
+      duration: 1.4,
+    });
+  };
 
   return (
     <>
+      {showCompassHud && compassProximity && typeof document !== 'undefined' && createPortal(
+        <CompassHudBar role="status" aria-live="polite">
+          <CompassTopRow>
+            <CompassTitle>{compassTarget.title}</CompassTitle>
+            <CompassClose
+              type="button"
+              onClick={() => setDismissedHudKey(compassTarget.key)}
+              aria-label="Suchkompass ausblenden"
+            >
+              ×
+            </CompassClose>
+          </CompassTopRow>
+          <CompassClueText>{compassTarget.subtitle}</CompassClueText>
+          <CompassBottomRow>
+            <ProximityPill $level={compassProximity.level}>
+              <span>{compassProximity.icon}</span>
+              <span>{compassProximity.label}</span>
+            </ProximityPill>
+            <CompassActions>
+              {compassTarget.type === 'station' && (
+                <CompassGhostBtn type="button" onClick={handleFlyToRegionHint} title="Grob zur gesuchten Weltregion schwenken">
+                  🧭 Weltregion
+                </CompassGhostBtn>
+              )}
+              <CompassBtn
+                type="button"
+                onClick={() => dispatchOpenRiddleEvent({
+                  source: 'compass',
+                  initialTab: compassTarget.tab,
+                  data: state.data,
+                })}
+              >
+                Rätsel & Tipps
+              </CompassBtn>
+            </CompassActions>
+          </CompassBottomRow>
+        </CompassHudBar>,
+        document.body
+      )}
+
       {standaloneElf && elfVisible && (
         <Marker
           position={[Number(currentTarget.lat), Number(currentTarget.lng)]}
@@ -504,3 +651,126 @@ const ChristmasMapEncounter = ({
 };
 
 export default ChristmasMapEncounter;
+
+const CompassHudBar = styled.div`
+  position: fixed;
+  top: 68px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 940;
+  width: min(92vw, 470px);
+  background: rgba(255, 253, 248, 0.96);
+  backdrop-filter: blur(6px);
+  border: 1.5px solid #f59e0b;
+  border-radius: 14px;
+  padding: 0.58rem 0.75rem;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.22);
+  color: #1f2937;
+
+  @media (max-width: 640px) {
+    top: 62px;
+    width: calc(100vw - 68px);
+    left: 10px;
+    transform: none;
+  }
+`;
+
+const CompassTopRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+`;
+
+const CompassTitle = styled.strong`
+  font-size: 0.82rem;
+  color: #143326;
+`;
+
+const CompassClose = styled.button`
+  border: none;
+  background: transparent;
+  color: #6b7280;
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.2rem;
+`;
+
+const CompassClueText = styled.p`
+  margin: 0.22rem 0 0.45rem;
+  font-size: 0.77rem;
+  color: #4b5563;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+`;
+
+const CompassBottomRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+`;
+
+const ProximityPill = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.24rem 0.56rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  background: ${({ $level }) => (
+    $level === 'hot' || $level === 'hot_zoom'
+      ? '#dcfce7'
+      : $level === 'warm'
+        ? '#fef3c7'
+        : '#eff6ff'
+  )};
+  color: ${({ $level }) => (
+    $level === 'hot' || $level === 'hot_zoom'
+      ? '#166534'
+      : $level === 'warm'
+        ? '#92400e'
+        : '#1e3a8a'
+  )};
+  border: 1px solid ${({ $level }) => (
+    $level === 'hot' || $level === 'hot_zoom'
+      ? '#86efac'
+      : $level === 'warm'
+        ? '#fcd34d'
+        : '#bfdbfe'
+  )};
+`;
+
+const CompassActions = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+`;
+
+const CompassBtn = styled.button`
+  border: none;
+  border-radius: 999px;
+  padding: 0.28rem 0.68rem;
+  background: #1b4332;
+  color: #ffffff;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+`;
+
+const CompassGhostBtn = styled.button`
+  border: 1px solid #d1d5db;
+  border-radius: 999px;
+  padding: 0.26rem 0.58rem;
+  background: #ffffff;
+  color: #374151;
+  font-size: 0.73rem;
+  font-weight: 700;
+  cursor: pointer;
+`;

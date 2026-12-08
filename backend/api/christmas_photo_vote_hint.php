@@ -56,14 +56,13 @@ $hint = buildChristmasWorkshopHint($boostedHintScore, $userId . '|xmas-photo-bon
 
 $stmt = $pdo->prepare(
     "UPDATE christmas_elf_progress
-     SET photo_vote_hint_claims = photo_vote_hint_claims + 1,
-         last_hint_json = :last_hint_json
+     SET photo_vote_hint_claims = photo_vote_hint_claims + 1
      WHERE user_id = :user_id"
 );
 $stmt->execute([
-    'last_hint_json' => encodeJsonValue($hint),
     'user_id' => $userId,
 ]);
+saveChristmasLastHint($pdo, $userId, $hint, 'photo');
 
 $normalized = normalizeChristmasProgressRow($pdo, $userId, $config, false);
 

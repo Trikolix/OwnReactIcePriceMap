@@ -55,15 +55,14 @@ $hint = getChristmasDailyHintForUser($userId, $today, (int)($row['hop_count'] ??
 $stmt = $pdo->prepare(
     "UPDATE christmas_elf_progress
      SET daily_hint_claims = daily_hint_claims + 1,
-         last_hint_claimed_on = :today,
-         last_hint_json = :last_hint_json
+         last_hint_claimed_on = :today
      WHERE user_id = :user_id"
 );
 $stmt->execute([
     'today' => $today,
-    'last_hint_json' => encodeJsonValue($hint),
     'user_id' => $userId,
 ]);
+saveChristmasLastHint($pdo, $userId, $hint, 'daily');
 
 $normalized = normalizeChristmasProgressRow($pdo, $userId, $config, false);
 
