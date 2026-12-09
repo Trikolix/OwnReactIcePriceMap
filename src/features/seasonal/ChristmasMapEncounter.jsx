@@ -10,7 +10,11 @@ import {
   fetchChristmasCampaignProgress,
   submitChristmasStoryAction,
 } from './christmasApi';
-import { getSearchCompassProximity } from './christmasElfHelpers';
+import {
+  consumeChristmasMapIntent,
+  getSearchCompassProximity,
+  setLatestChristmasMapViewport,
+} from './christmasElfHelpers';
 
 const EMPTY_WORKSHOP_STATE = {
   unlocked: false,
@@ -226,6 +230,34 @@ const ChristmasMapEncounter = ({
     loadProgress(true, { relocateIfFar: true });
   }, [enabled, isLoggedIn, finaleCompleted, shops.length, standaloneElf, currentTarget, viewTick, state.loading, map, loadProgress]);
 
+  const triggerRelocateElf = useCallback(async () => {
+    if (!enabled || !isLoggedIn) {
+      return;
+    }
+    try {
+      const context = createMapContext(map, shops, { relocateIfFar: true, forceRelocate: true });
+      const data = await submitChristmasStoryAction({
+        action: 'relocate_elf',
+        ...(context || {}),
+      });
+      if (data?.progress) {
+        setState({ loading: false, error: null, data });
+        dispatchProgressEvent({ data });
+      }
+      setDialog({
+        open: true,
+        title: 'Wichtel gerufen',
+        message: data?.message || 'Der Weihnachtswichtel winkt jetzt aus einer Eisdiele in deiner Nähe!',
+      });
+    } catch (error) {
+      setDialog({
+        open: true,
+        title: 'Wichtel unterwegs',
+        message: error.message || 'Der Wichtel konnte gerade nicht gerufen werden.',
+      });
+    }
+  }, [enabled, isLoggedIn, map, shops]);
+
   useEffect(() => {
     const handleUpdate = (event) => {
       if (event.detail?.data) {
@@ -241,43 +273,31 @@ const ChristmasMapEncounter = ({
       setDismissedHudKey(null);
     };
 
-    const handleRelocateRequest = async () => {
-      if (!enabled || !isLoggedIn) {
-        return;
-      }
-      try {
-        const context = createMapContext(map, shops, { relocateIfFar: true, forceRelocate: true });
-        const data = await submitChristmasStoryAction({
-          action: 'relocate_elf',
-          ...(context || {}),
-        });
-        if (data?.progress) {
-          setState({ loading: false, error: null, data });
-          dispatchProgressEvent({ data });
-        }
-        setDialog({
-          open: true,
-          title: 'Wichtel gerufen',
-          message: data?.message || 'Der Weihnachtswichtel winkt jetzt aus einer Eisdiele in deiner Nähe!',
-        });
-      } catch (error) {
-        setDialog({
-          open: true,
-          title: 'Wichtel unterwegs',
-          message: error.message || 'Der Wichtel konnte gerade nicht gerufen werden.',
-        });
-      }
-    };
-
     window.addEventListener('seasonal:christmas-progress-updated', handleUpdate);
     window.addEventListener('seasonal:start-christmas-map-search', handleStartMapSearch);
-    window.addEventListener('seasonal:relocate-christmas-elf', handleRelocateRequest);
+    window.addEventListener('seasonal:relocate-christmas-elf', triggerRelocateElf);
     return () => {
       window.removeEventListener('seasonal:christmas-progress-updated', handleUpdate);
       window.removeEventListener('seasonal:start-christmas-map-search', handleStartMapSearch);
-      window.removeEventListener('seasonal:relocate-christmas-elf', handleRelocateRequest);
+      window.removeEventListener('seasonal:relocate-christmas-elf', triggerRelocateElf);
     };
-  }, [enabled, isLoggedIn, loadProgress, map, shops]);
+  }, [loadProgress, triggerRelocateElf]);
+
+  useEffect(() => {
+    if (!enabled || !isLoggedIn || (!standaloneElf && !shops.length)) {
+      return;
+    }
+    const intent = consumeChristmasMapIntent();
+    if (!intent) {
+      return;
+    }
+    if (intent.type === 'start_search') {
+      setSearchHudMode(intent.targetType || 'station');
+      setDismissedHudKey(null);
+    } else if (intent.type === 'relocate_elf') {
+      triggerRelocateElf();
+    }
+  }, [enabled, isLoggedIn, shops.length, standaloneElf, triggerRelocateElf]);
 
   const workshop = state.data?.workshop
     || state.data?.progress?.workshop
@@ -296,13 +316,48 @@ const ChristmasMapEncounter = ({
     && Number.isFinite(Number(activeSecretStation.lng))
   );
 
-  const elfVisible = useMemo(() => {
-    if (!enabled || !visible || !isLoggedIn || finaleCompleted || !currentTarget || currentZoom < elfMinZoom) {
+  const targetInBounds = useMemo(() => {
+    if (!enabled || !visible || !isLoggedIn || finaleCompleted || !currentTarget || !map) {
       return false;
     }
 
     return map.getBounds().contains([Number(currentTarget.lat), Number(currentTarget.lng)]);
-  }, [enabled, visible, isLoggedIn, finaleCompleted, currentTarget, currentZoom, elfMinZoom, map, viewTick]);
+  }, [enabled, visible, isLoggedIn, finaleCompleted, currentTarget, map, viewTick]);
+
+  const elfVisible = useMemo(() => {
+    if (!targetInBounds || currentZoom < elfMinZoom) {
+      return false;
+    }
+    return true;
+  }, [targetInBounds, currentZoom, elfMinZoom]);
+
+  useEffect(() => {
+    if (!map) {
+      return;
+    }
+    const center = map.getCenter();
+    setLatestChristmasMapViewport({
+      active: Boolean(enabled && visible),
+      center: center ? { lat: Number(center.lat), lng: Number(center.lng) } : null,
+      zoom: currentZoom,
+      elfMinZoom,
+      elfVisible,
+      targetInBounds,
+      currentTarget: isLoggedIn && !finaleCompleted ? currentTarget : null,
+    });
+  }, [enabled, visible, isLoggedIn, finaleCompleted, currentTarget, currentZoom, elfMinZoom, elfVisible, targetInBounds, viewTick, map]);
+
+  useEffect(() => () => {
+    setLatestChristmasMapViewport({
+      active: false,
+      center: null,
+      zoom: null,
+      elfMinZoom,
+      elfVisible: false,
+      targetInBounds: false,
+      currentTarget: null,
+    });
+  }, [elfMinZoom]);
 
   // Note: elfClusterShopId stays populated whenever currentTarget exists (even at lower zoom)
   // so cluster markers can show & handle clicks on the peeking elf cleanly!
@@ -360,7 +415,7 @@ const ChristmasMapEncounter = ({
 
     dispatchOpenRiddleEvent({
       source: 'map_elf',
-      initialTab: 'workshop',
+      initialTab: null,
       data: state.data,
       mapContext: createMapContext(map, shops, { relocateIfFar: true }),
     });
@@ -468,13 +523,18 @@ const ChristmasMapEncounter = ({
     if (!isLoggedIn || finaleCompleted) {
       return null;
     }
-    const wantsWorkshop = searchHudMode === 'workshop' && workshopHasCoordinates && !workshopCompleted;
+    const isStage6WorkshopNeeded = state.data?.progress?.story?.active_stage?.stage_number === 6 && !finaleCompleted;
+    const wantsWorkshop = searchHudMode === 'workshop' && workshopHasCoordinates && (!workshopCompleted || isStage6WorkshopNeeded);
     if (wantsWorkshop) {
       return {
         key: 'workshop_hunt',
         type: 'workshop',
-        title: '🏠 Geheime Weihnachtswerkstatt gesucht',
-        subtitle: 'Nutze deine gesammelten Wichtel-Tipps im Notizbuch (Nordeuropa)',
+        title: workshopCompleted
+          ? '🏠 Weihnachtswerkstatt fürs Finale'
+          : '🏠 Geheime Weihnachtswerkstatt gesucht',
+        subtitle: workshopCompleted
+          ? 'Klick die Eis-Werkstatt am Polarkreis an, um das Weihnachts-Finale zu starten'
+          : 'Nutze deine gesammelten Wichtel-Tipps im Notizbuch (Nordeuropa)',
         lat: Number(workshop.lat),
         lng: Number(workshop.lng),
         minZoom: workshopMinZoom,

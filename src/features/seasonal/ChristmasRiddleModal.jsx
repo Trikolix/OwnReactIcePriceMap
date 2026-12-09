@@ -38,7 +38,6 @@ const ChristmasRiddleModal = ({
   progress = null,
   isLoggedIn = false,
   onOpenLogin,
-  onHideDock,
   onClose,
   onProgressUpdated,
   onNavigate,
@@ -117,13 +116,18 @@ const ChristmasRiddleModal = ({
       return;
     }
 
+    if (story?.active_stage || story?.active_secret_station) {
+      setActiveTab('ingredients');
+      return;
+    }
+
     if (source === 'map_elf') {
       setActiveTab('workshop');
       return;
     }
 
     setActiveTab('ingredients');
-  }, [open, source, initialTab, initialMessage]);
+  }, [open, source, initialTab, initialMessage, story?.active_stage, story?.active_secret_station]);
 
   const collectedIngredients = useMemo(
     () => (Array.isArray(story?.collected_ingredients) ? story.collected_ingredients : []),
@@ -1106,20 +1110,6 @@ const ChristmasRiddleModal = ({
             )}
 
             {activeTab === 'ingredients' ? renderIngredientsTab() : renderWorkshopTab()}
-
-            {onHideDock && (
-              <FooterDockRow>
-                <HideDockBtn
-                  type="button"
-                  onClick={() => {
-                    onHideDock();
-                    onClose?.();
-                  }}
-                >
-                  Rand-Wichtel für 15 Min. pausieren
-                </HideDockBtn>
-              </FooterDockRow>
-            )}
           </>
         )}
       </ModalCard>
@@ -1974,23 +1964,4 @@ const IngredientBadge = styled.span`
   font-size: 0.81rem;
   font-weight: 700;
   color: #065f46;
-`;
-
-const FooterDockRow = styled.div`
-  margin-top: 0.8rem;
-  display: flex;
-  justify-content: center;
-`;
-
-const HideDockBtn = styled.button`
-  border: none;
-  background: transparent;
-  color: #9ca3af;
-  font-size: 0.74rem;
-  text-decoration: underline;
-  cursor: pointer;
-
-  &:hover {
-    color: #4b5563;
-  }
 `;

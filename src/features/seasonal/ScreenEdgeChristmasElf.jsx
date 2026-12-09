@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import styled, { keyframes } from 'styled-components';
 import { useUser } from '../../context/UserContext';
 import LoginModal from '../../LoginModal';
@@ -9,10 +9,11 @@ import { CAMPAIGN_STATUS, getCampaignStatus } from './campaigns';
 import { fetchChristmasCampaignProgress } from './christmasApi';
 import {
   getElfRepeatIntervalMs,
-  getScreenEdgeBubbleText,
-  hasChristmasAttentionDot,
+  getLatestChristmasMapViewport,
+  getMapElfDirectionHint,
   isElfDismissed,
   markElfDismissed,
+  pickRandomElfEdgePlacement,
 } from './christmasElfHelpers';
 import ChristmasRiddleModal from './ChristmasRiddleModal';
 
@@ -23,23 +24,27 @@ const dispatchProgressEvent = (detail) => {
 };
 
 export default function ScreenEdgeChristmasElf() {
-  const { isLoggedIn } = useUser();
+  const { isLoggedIn, userPosition } = useUser();
   const navigate = useNavigate();
+  const location = useLocation();
+  const isOnMap = location.pathname === '/';
   const isActive = getCampaignStatus('christmas_2026') === CAMPAIGN_STATUS.ACTIVE;
 
   const [progressData, setProgressData] = useState(null);
+  const [mapViewport, setMapViewport] = useState(() => getLatestChristmasMapViewport());
   const [peeking, setPeeking] = useState(false);
-  const [dockHidden, setDockHidden] = useState(false);
-  const [peekSide, setPeekSide] = useState('right');
-  const [peekTopPct, setPeekTopPct] = useState(34);
+  const [hintCardOpen, setHintCardOpen] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const [placement, setPlacement] = useState({ side: 'left', topPct: 48, leftPct: null });
   const [modalState, setModalState] = useState({
     open: false,
-    source: 'screen_edge',
+    source: 'map_elf',
     initialTab: null,
     mapContext: null,
     initialMessage: '',
   });
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const lastSideRef = useRef(null);
 
   const loadProgress = useCallback(async () => {
     if (!isActive || !isLoggedIn) {
@@ -58,7 +63,7 @@ export default function ScreenEdgeChristmasElf() {
 
   useEffect(() => {
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
-    setDockHidden(isElfDismissed(storage));
+    setDismissed(isElfDismissed(storage));
     loadProgress();
   }, [loadProgress]);
 
@@ -75,9 +80,14 @@ export default function ScreenEdgeChristmasElf() {
       }
     };
 
+    const handleViewportUpdate = (event) => {
+      setMapViewport(event.detail || getLatestChristmasMapViewport());
+    };
+
     const handleOpenRiddle = async (event) => {
       const detail = event.detail || {};
       setPeeking(false);
+      setHintCardOpen(false);
       if (detail.data) {
         setProgressData(detail.data);
       } else if (isLoggedIn && !progressData) {
@@ -85,7 +95,7 @@ export default function ScreenEdgeChristmasElf() {
       }
       setModalState({
         open: true,
-        source: detail.source || 'screen_edge',
+        source: detail.source || 'map_elf',
         initialTab: detail.initialTab || null,
         mapContext: detail.mapContext || null,
         initialMessage: detail.initialMessage || '',
@@ -93,9 +103,11 @@ export default function ScreenEdgeChristmasElf() {
     };
 
     window.addEventListener('seasonal:christmas-progress-updated', handleProgressUpdate);
+    window.addEventListener('seasonal:christmas-map-viewport', handleViewportUpdate);
     window.addEventListener('seasonal:open-christmas-riddle', handleOpenRiddle);
     return () => {
       window.removeEventListener('seasonal:christmas-progress-updated', handleProgressUpdate);
+      window.removeEventListener('seasonal:christmas-map-viewport', handleViewportUpdate);
       window.removeEventListener('seasonal:open-christmas-riddle', handleOpenRiddle);
     };
   }, [isActive, isLoggedIn, loadProgress, progressData]);
@@ -103,17 +115,16 @@ export default function ScreenEdgeChristmasElf() {
   const progress = progressData?.progress || null;
   const story = progress?.story || null;
   const finaleCompleted = Boolean(progress?.finale_completed);
-  const showAttentionDot = hasChristmasAttentionDot(progress, isLoggedIn);
 
   useEffect(() => {
-    if (!isActive || finaleCompleted || modalState.open || dockHidden) {
+    if (!isActive || finaleCompleted || modalState.open || hintCardOpen || dismissed) {
       setPeeking(false);
       return undefined;
     }
 
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
     if (isElfDismissed(storage)) {
-      setDockHidden(true);
+      setDismissed(true);
       return undefined;
     }
 
@@ -122,23 +133,26 @@ export default function ScreenEdgeChristmasElf() {
 
     const triggerPeek = () => {
       if (isElfDismissed(storage)) {
-        setDockHidden(true);
+        setDismissed(true);
         return;
       }
-      setPeekSide('right');
-      setPeekTopPct(34);
+
+      const nextPlacement = pickRandomElfEdgePlacement(Math.random, lastSideRef.current);
+      lastSideRef.current = nextPlacement.side;
+      setPlacement(nextPlacement);
       setPeeking(true);
 
+      if (hideTimeout) {
+        window.clearTimeout(hideTimeout);
+      }
       hideTimeout = window.setTimeout(() => {
         setPeeking(false);
-      }, 15000);
+      }, 14000);
     };
 
     const initialDelayMs = isLoggedIn ? 10000 : 16000;
     const initialTimer = window.setTimeout(() => {
-      if (showAttentionDot) {
-        triggerPeek();
-      }
+      triggerPeek();
       repeatTimer = window.setInterval(triggerPeek, getElfRepeatIntervalMs(story));
     }, initialDelayMs);
 
@@ -151,74 +165,148 @@ export default function ScreenEdgeChristmasElf() {
         window.clearInterval(repeatTimer);
       }
     };
-  }, [isActive, finaleCompleted, isLoggedIn, modalState.open, dockHidden, showAttentionDot, story]);
+  }, [isActive, finaleCompleted, isLoggedIn, modalState.open, hintCardOpen, dismissed, story]);
 
   if (!isActive) {
     return null;
   }
 
-  const handleCollapseBubble = (event) => {
-    event.stopPropagation();
-    setPeeking(false);
-  };
+  const effectiveTarget = (isOnMap && mapViewport?.active && mapViewport.currentTarget)
+    ? mapViewport.currentTarget
+    : (progress?.current_target || null);
 
-  const handleHideDockTemporarily = () => {
+  const referencePoint = (isOnMap && mapViewport?.active && mapViewport.center)
+    ? mapViewport.center
+    : (Array.isArray(userPosition) && userPosition.length === 2
+      ? { lat: Number(userPosition[0]), lng: Number(userPosition[1]) }
+      : null);
+
+  const directionHint = getMapElfDirectionHint(effectiveTarget, referencePoint, {
+    isOnMap,
+    elfVisible: Boolean(isOnMap && mapViewport?.active && mapViewport.elfVisible),
+    targetInBounds: Boolean(isOnMap && mapViewport?.active && mapViewport.targetInBounds),
+    currentZoom: mapViewport?.zoom ?? 12,
+    elfMinZoom: mapViewport?.elfMinZoom ?? 9,
+    isLoggedIn,
+    finaleCompleted,
+  });
+
+  const handleDismissPeek = (event) => {
+    event.stopPropagation();
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
     markElfDismissed(storage);
     setPeeking(false);
-    setDockHidden(true);
+    setHintCardOpen(false);
+    setDismissed(true);
   };
 
-  const handleElfClick = async () => {
+  const handleElfClick = () => {
     setPeeking(false);
+    setHintCardOpen(true);
     if (isLoggedIn && !progressData) {
-      await loadProgress();
+      loadProgress();
     }
-    setModalState({
-      open: true,
-      source: 'screen_edge',
-      initialTab: null,
-      mapContext: null,
-      initialMessage: '',
-    });
   };
 
-  const bubbleText = getScreenEdgeBubbleText(story, isLoggedIn, progress);
+  const handleGoToMap = () => {
+    setHintCardOpen(false);
+    navigate('/');
+  };
+
+  const handleRelocateOnMap = () => {
+    setHintCardOpen(false);
+    window.dispatchEvent(new CustomEvent('seasonal:relocate-christmas-elf'));
+  };
 
   return (
     <>
-      {!dockHidden && !modalState.open && typeof document !== 'undefined' && createPortal(
-        peeking ? (
-          <PeekWrapper $side={peekSide} $topPct={peekTopPct}>
-            <BubbleButton type="button" onClick={handleElfClick}>
-              <span>{bubbleText}</span>
-            </BubbleButton>
-            <ElfDockRow $side={peekSide}>
-              <DismissBtn
+      {peeking && !hintCardOpen && !modalState.open && directionHint && typeof document !== 'undefined' && createPortal(
+        <PeekWrapper $side={placement.side} $topPct={placement.topPct} $leftPct={placement.leftPct}>
+          <BubbleButton type="button" onClick={handleElfClick}>
+            <span>{directionHint.bubbleText}</span>
+          </BubbleButton>
+          <ElfDockRow $side={placement.side}>
+            <DismissBtn
+              type="button"
+              onClick={handleDismissPeek}
+              aria-label="Rand-Wichtel ausblenden"
+              title="Für 15 Minuten ausblenden"
+            >
+              ×
+            </DismissBtn>
+            <ElfClickArea type="button" onClick={handleElfClick} aria-label="Richtungshinweis zum Karten-Wichtel anzeigen">
+              <PeekElfImg src={elfIconUrl} alt="Weihnachtswichtel" $side={placement.side} />
+            </ElfClickArea>
+          </ElfDockRow>
+        </PeekWrapper>,
+        document.body
+      )}
+
+      {hintCardOpen && !modalState.open && directionHint && typeof document !== 'undefined' && createPortal(
+        <DirectionHintBackdrop onClick={() => setHintCardOpen(false)}>
+          <DirectionHintCard
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="xmas-edge-hint-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <DirectionHintHeader>
+              <DirectionElfAvatar src={elfIconUrl} alt="" />
+              <div>
+                <DirectionEyebrow>Wichtel-Wegweiser · Weihnachtsaktion 2026</DirectionEyebrow>
+                <DirectionTitle id="xmas-edge-hint-title">{directionHint.title}</DirectionTitle>
+              </div>
+              <DirectionCloseBtn
                 type="button"
-                onClick={handleCollapseBubble}
-                aria-label="Sprechblase einklappen"
-                title="Zum kleinen Rand-Tab einklappen"
+                onClick={() => setHintCardOpen(false)}
+                aria-label="Hinweis schließen"
               >
                 ×
-              </DismissBtn>
-              <ElfClickArea type="button" onClick={handleElfClick} aria-label="Weihnachts-Abenteuer öffnen">
-                <PeekElfImg src={elfIconUrl} alt="Weihnachtswichtel" $side={peekSide} />
-              </ElfClickArea>
-            </ElfDockRow>
-          </PeekWrapper>
-        ) : (
-          <MiniDockTab
-            type="button"
-            $topPct={peekTopPct}
-            onClick={handleElfClick}
-            aria-label="Weihnachts-Rätsel öffnen"
-            title="Weihnachts-Abenteuer & Wichtel-Tipps öffnen"
-          >
-            {showAttentionDot && <AttentionDot aria-hidden="true" />}
-            <MiniDockElfImg src={elfIconUrl} alt="" />
-          </MiniDockTab>
-        ),
+              </DirectionCloseBtn>
+            </DirectionHintHeader>
+
+            <DirectionBody>{directionHint.detailText}</DirectionBody>
+
+            <DirectionActions>
+              {directionHint.needsLogin ? (
+                <>
+                  <DirectionSecondaryBtn type="button" onClick={() => setHintCardOpen(false)}>
+                    Schließen
+                  </DirectionSecondaryBtn>
+                  <DirectionPrimaryBtn
+                    type="button"
+                    onClick={() => {
+                      setHintCardOpen(false);
+                      setShowLoginModal(true);
+                    }}
+                  >
+                    Jetzt anmelden
+                  </DirectionPrimaryBtn>
+                </>
+              ) : !isOnMap ? (
+                <>
+                  <DirectionSecondaryBtn type="button" onClick={() => setHintCardOpen(false)}>
+                    Verstanden
+                  </DirectionSecondaryBtn>
+                  <DirectionPrimaryBtn type="button" onClick={handleGoToMap}>
+                    🗺️ Zur Karte
+                  </DirectionPrimaryBtn>
+                </>
+              ) : (
+                <>
+                  {(directionHint.isFar || directionHint.directionKey === 'unknown') && (
+                    <DirectionSecondaryBtn type="button" onClick={handleRelocateOnMap}>
+                      📍 Wichtel in meine Nähe rufen
+                    </DirectionSecondaryBtn>
+                  )}
+                  <DirectionPrimaryBtn type="button" onClick={() => setHintCardOpen(false)}>
+                    Alles klar!
+                  </DirectionPrimaryBtn>
+                </>
+              )}
+            </DirectionActions>
+          </DirectionHintCard>
+        </DirectionHintBackdrop>,
         document.body
       )}
 
@@ -231,7 +319,6 @@ export default function ScreenEdgeChristmasElf() {
         progress={progress}
         isLoggedIn={isLoggedIn}
         onOpenLogin={() => setShowLoginModal(true)}
-        onHideDock={handleHideDockTemporarily}
         onClose={() => setModalState((prev) => ({ ...prev, open: false, initialTab: null, initialMessage: '' }))}
         onProgressUpdated={(data) => {
           setProgressData(data);
@@ -276,6 +363,17 @@ const slideInLeft = keyframes`
   }
 `;
 
+const slideInBottom = keyframes`
+  from {
+    transform: translate(-50%, 70px);
+    opacity: 0;
+  }
+  to {
+    transform: translate(-50%, 0);
+    opacity: 1;
+  }
+`;
+
 const gentleBob = keyframes`
   0%, 100% {
     transform: translateY(0px);
@@ -285,87 +383,57 @@ const gentleBob = keyframes`
   }
 `;
 
-const pulseDot = keyframes`
-  0%, 100% {
-    transform: scale(1);
-    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7);
-  }
-  50% {
-    transform: scale(1.1);
-    box-shadow: 0 0 0 5px rgba(245, 158, 11, 0);
-  }
-`;
-
-const MiniDockTab = styled.button`
-  position: fixed;
-  top: ${({ $topPct }) => `${$topPct}%`};
-  right: 0;
-  z-index: 945;
-  width: 38px;
-  height: 48px;
-  padding: 4px 2px 4px 5px;
-  border: 1.5px solid #fde68a;
-  border-right: none;
-  border-radius: 14px 0 0 14px;
-  background: linear-gradient(135deg, #1b4332 0%, #143326 100%);
-  box-shadow: -3px 6px 16px rgba(15, 23, 42, 0.25);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: width 0.16s ease, transform 0.16s ease;
-
-  &:hover {
-    width: 44px;
-  }
-`;
-
-const MiniDockElfImg = styled.img`
-  width: 32px;
-  height: 32px;
-  object-fit: contain;
-  transform: scaleX(-1);
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3));
-`;
-
-const AttentionDot = styled.span`
-  position: absolute;
-  top: -4px;
-  left: -4px;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: #f59e0b;
-  border: 2px solid #ffffff;
-  animation: ${pulseDot} 2s infinite;
-`;
-
 const PeekWrapper = styled.div`
   position: fixed;
-  top: ${({ $topPct }) => `${$topPct}%`};
-  ${({ $side }) => ($side === 'left' ? 'left: 0;' : 'right: 0;')}
   z-index: 950;
   display: flex;
   flex-direction: column;
-  align-items: ${({ $side }) => ($side === 'left' ? 'flex-start' : 'flex-end')};
   gap: 0.3rem;
-  animation: ${({ $side }) => ($side === 'left' ? slideInLeft : slideInRight)} 0.38s ease-out;
   pointer-events: none;
+
+  ${({ $side, $topPct, $leftPct }) => {
+    if ($side === 'left') {
+      return `
+        left: 0;
+        top: ${$topPct ?? 48}%;
+        align-items: flex-start;
+      `;
+    }
+    if ($side === 'bottom') {
+      return `
+        bottom: 0;
+        left: ${$leftPct ?? 50}%;
+        transform: translateX(-50%);
+        align-items: center;
+      `;
+    }
+    return `
+      right: 0;
+      top: ${$topPct ?? 62}%;
+      align-items: flex-end;
+    `;
+  }}
+
+  animation: ${({ $side }) => (
+    $side === 'left' ? slideInLeft : $side === 'bottom' ? slideInBottom : slideInRight
+  )} 0.38s ease-out;
 `;
 
 const BubbleButton = styled.button`
   pointer-events: auto;
   margin: 0 8px;
+  max-width: min(72vw, 250px);
   border: 1.5px solid #f59e0b;
   background: linear-gradient(180deg, #fffdf9 0%, #fef3c7 100%);
   color: #78350f;
-  border-radius: 999px;
-  padding: 0.34rem 0.72rem;
+  border-radius: 16px;
+  padding: 0.36rem 0.72rem;
   font-size: 0.78rem;
   font-weight: 800;
+  line-height: 1.28;
+  text-align: center;
   box-shadow: 0 6px 16px rgba(15, 23, 42, 0.22);
   cursor: pointer;
-  white-space: nowrap;
 `;
 
 const ElfDockRow = styled.div`
@@ -389,7 +457,15 @@ const PeekElfImg = styled.img`
   height: 66px;
   object-fit: contain;
   display: block;
-  transform: ${({ $side }) => ($side === 'left' ? 'rotate(8deg) translateX(-6px)' : 'scaleX(-1) rotate(8deg) translateX(-6px)')};
+  transform: ${({ $side }) => {
+    if ($side === 'left') {
+      return 'rotate(8deg) translateX(-6px)';
+    }
+    if ($side === 'bottom') {
+      return 'translateY(6px)';
+    }
+    return 'scaleX(-1) rotate(8deg) translateX(-6px)';
+  }};
   filter: drop-shadow(0 8px 14px rgba(15, 23, 42, 0.32));
 `;
 
@@ -405,4 +481,104 @@ const DismissBtn = styled.button`
   font-weight: 800;
   cursor: pointer;
   margin-top: 2px;
+`;
+
+const DirectionHintBackdrop = styled.div`
+  position: fixed;
+  inset: 0;
+  z-index: 960;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+`;
+
+const DirectionHintCard = styled.div`
+  width: min(410px, 100%);
+  background: linear-gradient(180deg, #fffdf9 0%, #fff7eb 100%);
+  border: 2px solid #f59e0b;
+  border-radius: 18px;
+  padding: 1rem;
+  box-shadow: 0 20px 44px rgba(15, 23, 42, 0.32);
+  color: #1f2937;
+`;
+
+const DirectionHintHeader = styled.div`
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+`;
+
+const DirectionElfAvatar = styled.img`
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+  border-radius: 12px;
+  background: #1b4332;
+  padding: 4px;
+  flex-shrink: 0;
+`;
+
+const DirectionEyebrow = styled.div`
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #991b1b;
+`;
+
+const DirectionTitle = styled.h4`
+  margin: 0.18rem 0 0;
+  font-size: 1rem;
+  color: #143326;
+`;
+
+const DirectionCloseBtn = styled.button`
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: #6b7280;
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.25rem;
+`;
+
+const DirectionBody = styled.p`
+  margin: 0.75rem 0 0;
+  font-size: 0.9rem;
+  line-height: 1.48;
+  color: #374151;
+`;
+
+const DirectionActions = styled.div`
+  margin-top: 0.95rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+`;
+
+const DirectionPrimaryBtn = styled.button`
+  border: none;
+  border-radius: 999px;
+  padding: 0.52rem 0.95rem;
+  background: #1b4332;
+  color: #fffdf8;
+  font-size: 0.85rem;
+  font-weight: 800;
+  cursor: pointer;
+`;
+
+const DirectionSecondaryBtn = styled.button`
+  border: 1px solid #d1d5db;
+  border-radius: 999px;
+  padding: 0.5rem 0.88rem;
+  background: #ffffff;
+  color: #374151;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
 `;

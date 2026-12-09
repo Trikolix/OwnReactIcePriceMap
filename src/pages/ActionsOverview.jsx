@@ -448,7 +448,7 @@ const ActionsOverviewModal = ({ open, onClose, isLoggedIn, onLogin, fullPage = f
       id: 'christmas-campaign-2026',
       type: 'christmas',
       title: 'Weihnachts-Abenteuer 2026: Zutaten & Werkstatt',
-      description: 'Sammle weltweit 5 geheime Eis-Zutaten über 6 Etappen, hole dir Wichtel-Tipps zur Weihnachtswerkstatt und sichere dir bis zu 2 Sonder-Awards.',
+      description: 'Sammle weltweit 5 geheime Eis-Zutaten über 6 Etappen, finde den Wichtel auf der Karte für Rätsel & Tipps und sichere dir bis zu 2 Sonder-Awards.',
       statusLabel: 'Läuft',
       statusTone: 'active',
       priority: 1,
@@ -768,7 +768,7 @@ const ActionsOverviewModal = ({ open, onClose, isLoggedIn, onLogin, fullPage = f
                       <strong>{campaign.title}</strong>
                       <span>
                         {campaign.id === 'christmas_2026'
-                          ? 'Wichteljagd nach Lappland, Foto-Challenge-Tipps & 4 Adventslichter'
+                          ? 'Karten-Wichtel, weltweite Zutaten-Jagd, Foto-Challenge-Tipps & 4 Adventslichter'
                           : campaign.id === 'tour_de_glace_2026'
                             ? 'Ranglisten, Trikots, Etappentipps und Awards'
                             : campaign.id === 'tour_de_glace_femme_2026'
@@ -781,7 +781,7 @@ const ActionsOverviewModal = ({ open, onClose, isLoggedIn, onLogin, fullPage = f
                     {activeDetailPanel === campaign.id
                       ? 'Schließen'
                       : campaign.id === 'christmas_2026'
-                        ? 'Wichteljagd öffnen'
+                        ? 'Abenteuer öffnen'
                         : campaign.id === 'tour_de_glace_2026'
                           ? 'Rückblick öffnen'
                           : campaign.id === 'tour_de_glace_femme_2026'
